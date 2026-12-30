@@ -127,6 +127,17 @@ class FloatingLivePlugin {
     } else if (method == "playStop") {
       player_.Stop();
       result->Success();
+    } else if (method == "playTiming") {
+      const int latency = player_.OutputLatencyMs();
+      const long long played = player_.PlayedFrames();
+      if (latency < 0 && played < 0) {
+        result->Success();
+      } else {
+        EncodableMap timing;
+        if (latency >= 0) timing[EncodableValue("outputLatencyMs")] = EncodableValue(latency);
+        if (played >= 0) timing[EncodableValue("presentedFrames")] = EncodableValue(static_cast<int32_t>(played));
+        result->Success(EncodableValue(timing));
+      }
     } else if (method == "overlayPermission") {
       result->Success(EncodableValue("granted"));
     } else if (method == "overlayShow") {

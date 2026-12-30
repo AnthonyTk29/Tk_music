@@ -581,7 +581,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
             if (live != null && live.transmitting) ...[
               const SizedBox(height: 12),
               const Text(
-                'Este equipo sigue sonando al instante. Los demás se alinean entre sí, un poco después. Retrasar también este parlante no es fiable: silenciar el medio callaría la copia retrasada, y el sonido quedaría detrás del video.',
+                'Este equipo sigue sonando al instante; los demás se alinean entre sí un poco después.',
               ),
               SwitchListTile(
                 key: const ValueKey('autosync'),
@@ -817,10 +817,15 @@ class _DelayControls extends StatelessWidget {
         ),
         Slider(
           key: ValueKey('delay-slider-$deviceId'),
-          min: -200,
+          min: live.autoSync ? -200 : -live.manualAdvanceLimitMs.toDouble(),
           max: 500,
-          divisions: 70,
-          value: delay.clamp(-200, 500).toDouble(),
+          divisions: live.autoSync ? 70 : 56,
+          value: delay
+              .clamp(
+                live.autoSync ? -200 : -live.manualAdvanceLimitMs,
+                500,
+              )
+              .toDouble(),
           label: '$delay ms',
           onChanged: (value) =>
               unawaited(live.setDeviceDelay(deviceId, value.round())),

@@ -130,6 +130,12 @@ class _Sink implements LiveAudioSink {
 
   @override
   Future<void> stop() async {}
+
+  @override
+  Future<int?> readOutputLatencyMs() async => null;
+
+  @override
+  Future<int?> readPresentedFrames() async => null;
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 80));
@@ -223,6 +229,8 @@ void main() {
     await _settle();
 
     expect(lateSink.starts, 1);
+    expect(hostLive.hostEpochMs, isNot(0));
+    expect(lateLive.hostEpochMs, hostLive.hostEpochMs);
     expect(host.isActive, isTrue);
 
     await hostLive.stopTransmit();

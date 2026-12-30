@@ -96,7 +96,7 @@ class _Endpoint implements SyncTransport {
 
 class _Capture implements SystemAudioCapture {
   _Capture({this.silent = false});
-  final bool silent;
+  bool silent;
   final _chunks = StreamController<Uint8List>.broadcast();
   Timer? _timer;
 
@@ -140,6 +140,12 @@ class _Sink implements LiveAudioSink {
 
   @override
   Future<void> stop() async => stops++;
+
+  @override
+  Future<int?> readOutputLatencyMs() async => null;
+
+  @override
+  Future<int?> readPresentedFrames() async => null;
 }
 
 Future<void> _wait(Duration duration) => Future<void>.delayed(duration);
@@ -336,5 +342,88 @@ void main() {
     await _wait(const Duration(milliseconds: 400));
     await hostLive.refreshDevices();
     expect(hostLive.selection['guest-1']!.receiveLabel, 'No está recibiendo');
+  });
+
+  test('el receptor avisa en vivo y cambia el texto al cortar el sonido', () async {
+    final net = _Net('Bluetooth');
+    final host = BroadcastSession(
+        transport: net.endpoint(hosting: true), localName: 'Sala');
+    final guest = BroadcastSession(
+        transport: net.endpoint(hosting: false), localName: 'Infinix');
+    addTearDown(() async {
+      await guest.stop();
+      await host.stop();
+    });
+    await host.startHost();
+    await guest.join('guest-1', hostName: 'Sala');
+    await _wait(const Duration(milliseconds: 80));
+    final capture = _Capture();
+    final hostLive = _live(host, capture, _Sink());
+    final guestLive = _live(guest, _Capture(), _Sink());
+    host.attachLive(hostLive);
+    guest.attachLive(guestLive);
+    await _wait(const Duration(milliseconds: 200));
+    await hostLive.refreshDevices();
+
+    var notices = 0;
+    guestLive.addListener(() => notices++);
+    await hostLive.startTransmit();
+    await _wait(const Duration(milliseconds: 300));
+    expect(guestLive.listenLabel, 'Escuchando la transmisión de Sala');
+    expect(guestLive.receiveLevel, greaterThan(0));
+    expect(notices, greaterThan(1));
+
+    capture.silent = true;
+    await _wait(const Duration(milliseconds: 200));
+    expect(guestLive.listenLabel, 'Llega sin sonido de Sala.');
+
+    await capture.stop();
+    await _wait(const Duration(milliseconds: 400));
+    expect(guestLive.listenLabel, 'No llega la transmisión de Sala.');
+
+    await hostLive.stopTransmit();
+    await _wait(const Duration(milliseconds: 80));
+    expect(guestLive.listenLabel, isEmpty);
+
+    await hostLive.startTransmit();
+    await _wait(const Duration(milliseconds: 250));
+    await hostLive.setDeviceEnabled('guest-1', false);
+    await _wait(const Duration(milliseconds: 120));
+    expect(guestLive.listening, isFalse);
+    expect(guestLive.listenLabel, isNot(contains('Escuchando la transmisión')));
+
+    await guest.stop();
+    await _wait(const Duration(milliseconds: 80));
+    expect(guestLive.listenLabel, 'Se cortó el enlace.');
+  });
+
+  test('con Autosincronizar apagado el adelanto no pasa del colchón', () async {
+    final net = _Net('Bluetooth');
+    final host = BroadcastSession(
+        transport: net.endpoint(hosting: true), localName: 'Sala');
+    final guest = BroadcastSession(
+        transport: net.endpoint(hosting: false), localName: 'Infinix');
+    addTearDown(() async {
+      await guest.stop();
+      await host.stop();
+    });
+    await host.startHost();
+    await guest.join('guest-1', hostName: 'Sala');
+    await _wait(const Duration(milliseconds: 80));
+    final hostLive = _live(host, _Capture(), _Sink());
+    final guestLive = _live(guest, _Capture(), _Sink());
+    host.attachLive(hostLive);
+    guest.attachLive(guestLive);
+    await _wait(const Duration(milliseconds: 200));
+    await hostLive.refreshDevices();
+    await hostLive.setAutoSync(false);
+    await hostLive.startTransmit();
+    await _wait(const Duration(milliseconds: 200));
+    await hostLive.setDeviceDelay('guest-1', -200);
+    await _wait(const Duration(milliseconds: 80));
+    expect(guestLive.appliedManualDelayMs, -guestLive.manualAdvanceLimitMs);
+    await hostLive.setDeviceDelay('guest-1', 40);
+    await _wait(const Duration(milliseconds: 80));
+    expect(guestLive.appliedManualDelayMs, 40);
   });
 }

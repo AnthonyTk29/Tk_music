@@ -55,6 +55,7 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
     private var capturing = false
     private val pendingPcm = ArrayList<Byte>()
     private var track: AudioTrack? = null
+    private var framesWritten = 0
     private var volume = 1f
 
     private var bubble: View?
@@ -132,6 +133,7 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
                 stopPlayer()
                 result.success(null)
             }
+            "playTiming" -> result.success(playTiming())
             "overlayPermission" -> result.success(overlayPermission())
             "overlayRequest" -> {
                 requestOverlay()
@@ -291,16 +293,41 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
             .build()
         track?.setVolume(volume)
         track?.play()
+        framesWritten = 0
     }
 
     private fun writePlayer(pcm: ByteArray) {
-        track?.write(pcm, 0, pcm.size)
+        val current = track ?: return
+        current.write(pcm, 0, pcm.size)
+        val channels = if (current.channelCount <= 0) 1 else current.channelCount
+        framesWritten += pcm.size / (2 * channels)
+    }
+
+    /// Latencia y posición reales del parlante. Si AudioTrack todavía no
+    /// tiene marca de tiempo, no se inventa un número.
+    private fun playTiming(): Map<String, Any?>? {
+        val current = track ?: return null
+        val stamp = android.media.AudioTimestamp()
+        val presented = if (current.getTimestamp(stamp)) {
+            stamp.framePosition.toInt()
+        } else {
+            current.playbackHeadPosition
+        }
+        if (presented <= 0 && framesWritten <= 0) return null
+        val rate = current.sampleRate
+        if (rate <= 0) return null
+        val buffered = (framesWritten - presented).coerceAtLeast(0)
+        return mapOf(
+            "outputLatencyMs" to (buffered * 1000 / rate),
+            "presentedFrames" to presented,
+        )
     }
 
     private fun stopPlayer() {
         try { track?.stop() } catch (_: Exception) {}
         track?.release()
         track = null
+        framesWritten = 0
     }
 
     private fun overlayPermission(): String {

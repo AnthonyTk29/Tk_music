@@ -165,6 +165,7 @@ class LiveProtocol {
     required bool playing,
     required int level,
     int? offsetMs,
+    int? playoutErrorMs,
   }) =>
       {
         ...statusMessage(
@@ -174,6 +175,7 @@ class LiveProtocol {
           level: level,
         ),
         if (offsetMs != null) 'offsetMs': offsetMs,
+        if (playoutErrorMs != null) 'playoutErrorMs': playoutErrorMs,
       };
 
   static LiveStatus? parseStatus(Map<String, dynamic> message) {

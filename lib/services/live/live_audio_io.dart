@@ -29,6 +29,12 @@ abstract class LiveAudioSink {
   Future<void> write(Uint8List pcm);
   Future<void> setVolume(double volume);
   Future<void> stop();
+
+  /// Latencia de salida que informa la plataforma. `null` si no se puede medir.
+  Future<int?> readOutputLatencyMs() async => null;
+
+  /// Cuadros ya presentados por el parlante. `null` si no se puede medir.
+  Future<int?> readPresentedFrames() async => null;
 }
 
 /// Burbuja encima de otras apps. La implementación es nativa.
@@ -155,6 +161,12 @@ class SilentSink implements LiveAudioSink {
 
   @override
   Future<void> write(Uint8List pcm) async {}
+
+  @override
+  Future<int?> readOutputLatencyMs() async => null;
+
+  @override
+  Future<int?> readPresentedFrames() async => null;
 }
 
 class NoOverlay implements FloatingOverlay {

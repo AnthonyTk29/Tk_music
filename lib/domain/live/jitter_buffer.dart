@@ -47,6 +47,9 @@ class JitterBuffer {
   /// 3 paquetes de 20 ms = 60 ms de colchón.
   final int targetPackets;
 
+  /// Si no es null, arranca con esta cantidad en vez de [targetPackets].
+  int? startPackets;
+
   /// Más de esto, la demora ya se nota y conviene saltar.
   final int maxPackets;
 
@@ -115,7 +118,8 @@ class JitterBuffer {
   /// avanza igual.
   JitterPull pull() {
     if (!_started) {
-      if (_packets.length < targetPackets) return const JitterPull.waiting();
+      final need = startPackets ?? targetPackets;
+      if (_packets.length < need) return const JitterPull.waiting();
       _started = true;
       _nextSequence = _lowestSequence();
     }

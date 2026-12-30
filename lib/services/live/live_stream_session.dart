@@ -10,6 +10,7 @@ import 'package:tk_music/domain/live/live_delay.dart';
 import 'package:tk_music/domain/live/live_device.dart';
 import 'package:tk_music/domain/live/live_packet.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
+import 'package:tk_music/domain/live/live_sync_label.dart';
 import 'package:tk_music/domain/live/live_play_schedule.dart';
 import 'package:tk_music/domain/live/silence_detector.dart';
 import 'package:tk_music/domain/sync/clock_offset.dart';
@@ -76,13 +77,21 @@ class LiveStreamSession extends BubbleLiveSession {
   final _smoother = OffsetSmoother();
   final _deviceDelay = <String, int>{};
   final _deviceOffset = <String, int>{};
+  final _devicePlayoutError = <String, int>{};
+  final _arrivedAt = <int, DateTime>{};
+  final _heard = <_HeardMark>[];
+  int _framesWritten = 0;
+  int _outputLatencyMs = 0;
+  int? _playoutErrorMs;
+  DateTime? _lastListenNotify;
+  String? _shownListenLabel;
+  int _shownListenLevel = -1;
   final _loadedDelays = <String>{};
   Timer? _clockTimer;
   int _manualDelayMs = 0;
   bool _autoSyncPlayback = true;
   int _hostEpochMs = 0;
   bool autoSync = true;
-  DateTime? _manualHoldUntil;
   static const targetDelayMs = 220;
   final int playoutDelayMs;
 
@@ -183,17 +192,24 @@ class LiveStreamSession extends BubbleLiveSession {
 
   /// Estado real de alineación. Sin medición no se inventa un número.
   String syncLabelFor(String id) {
-    if (!autoSync) return 'Solo ajuste manual';
     final version = link.liveVersions[id] ??
         (id == 'host' ? link.liveVersions[link.hostAddress] : null);
-    if (version != null && version < LiveProtocol.version) {
-      return 'Actualiza TK Music en ese equipo';
-    }
-    final offset = offsetFor(id);
-    if (offset == null) return 'Sincronizando';
-    final sign = offset > 0 ? '+' : '';
-    return 'Sincronizado · desfase $sign$offset ms';
+    return liveSyncLabel(
+      autoSync: autoSync,
+      protocolVersion: LiveProtocol.version,
+      peerVersion: version,
+      offsetMs: offsetFor(id),
+      playoutErrorMs: _devicePlayoutError[id],
+    );
   }
+
+  int get hostEpochMs => _hostEpochMs;
+
+  int get appliedManualDelayMs => _manualDelayMs;
+
+  /// Con Autosincronizar apagado no se puede adelantar más que el colchón.
+  int get manualAdvanceLimitMs =>
+      jitter.targetPackets * LiveAudioFormat.frameMs;
 
   @override
   String get transmitHint {
@@ -415,6 +431,8 @@ class LiveStreamSession extends BubbleLiveSession {
     _lastIncomingPacket = DateTime.now();
     _incomingPackets = true;
     _incomingLevel = _levelOf(packet.pcm);
+    _arrivedAt[packet.sequence] = _lastIncomingPacket!;
+    _refreshListen();
     final lastStatus = _lastStatusSent;
     if (!_reportedPackets ||
         lastStatus == null ||
@@ -483,6 +501,12 @@ class LiveStreamSession extends BubbleLiveSession {
         final status = LiveProtocol.parseStatus(message);
         final offset = (message['offsetMs'] as num?)?.toInt();
         if (offset != null) _deviceOffset[from] = offset;
+        final playout = (message['playoutErrorMs'] as num?)?.toInt();
+        if (playout != null) {
+          _devicePlayoutError[from] = playout;
+        } else {
+          _devicePlayoutError.remove(from);
+        }
         if (status != null && status.streamId == _outgoingStreamId) {
           _peerReceive[from] = _PeerReceive(
             at: DateTime.now(),
@@ -519,12 +543,19 @@ class LiveStreamSession extends BubbleLiveSession {
           return;
         }
         final delayMs = (message['delayMs'] as num?)?.toInt();
-        if (delayMs != null) _manualDelayMs = delayMs.clamp(-200, 500);
+        if (delayMs != null) {
+          _manualDelayMs = _clampManual(delayMs);
+          _applyManualWindow();
+          notifyListeners();
+        }
       case LiveProtocol.resync:
         unawaited(_measureClock());
       case LiveProtocol.autosync:
         _autoSyncPlayback = message['on'] != false;
+        _manualDelayMs = _clampManual(_manualDelayMs);
+        _applyManualWindow();
         if (_autoSyncPlayback) unawaited(_measureClock());
+        notifyListeners();
       case LiveProtocol.volume:
         final to = message['to'] as String?;
         if (link.isHost && to != null && to != 'host') {
@@ -593,9 +624,9 @@ class LiveStreamSession extends BubbleLiveSession {
     if (_incomingStreamId == null) return;
     await _sink.start(format);
     _playingLive = true;
-    _manualHoldUntil = !_autoSyncPlayback && _manualDelayMs > 0
-        ? DateTime.now().add(Duration(milliseconds: _manualDelayMs))
-        : null;
+    _framesWritten = 0;
+    _heard.clear();
+    unawaited(_sampleTiming());
     _playTimer?.cancel();
     _playTimer = Timer.periodic(
       const Duration(milliseconds: LiveAudioFormat.frameMs),
@@ -609,11 +640,16 @@ class LiveStreamSession extends BubbleLiveSession {
   }
 
   void _drainJitter(LiveAudioFormat format) {
-    final hold = _manualHoldUntil;
-    if (!_autoSyncPlayback && hold != null && DateTime.now().isBefore(hold)) {
-      return;
-    }
     final next = jitter.nextPacket;
+    if (!_autoSyncPlayback && next != null) {
+      final arrived = _arrivedAt[next.sequence];
+      final cushion = (manualAdvanceLimitMs + _manualDelayMs)
+          .clamp(0, jitter.maxPackets * LiveAudioFormat.frameMs);
+      if (arrived != null &&
+          DateTime.now().difference(arrived).inMilliseconds < cushion) {
+        return;
+      }
+    }
     if (next != null &&
         _autoSyncPlayback &&
         playoutDelayMs > 0 &&
@@ -636,9 +672,9 @@ class LiveStreamSession extends BubbleLiveSession {
       case JitterPullKind.waiting:
         return;
       case JitterPullKind.ready:
-        unawaited(_sink.write(pull.pcm!));
+        _writeHeard(pull.pcm!, pull.captureMs);
       case JitterPullKind.missing:
-        unawaited(_sink.write(silentPacket(format)));
+        _writeHeard(silentPacket(format), null);
     }
   }
 
@@ -648,6 +684,7 @@ class LiveStreamSession extends BubbleLiveSession {
         targetDelayMs: playoutDelayMs,
         manualDelayMs: _manualDelayMs,
         offsetMs: link.isHost ? 0 : (_smoother.appliedMs ?? _clock.offsetMs ?? 0),
+        outputLatencyMs: _outputLatencyMs,
       );
 
   Future<void> _pausePlayback() async {
@@ -655,6 +692,7 @@ class LiveStreamSession extends BubbleLiveSession {
     _playTimer = null;
     _playingLive = false;
     await _sink.stop();
+    _refreshListen(force: true);
   }
 
   Future<void> _resumePlayback() async {
@@ -676,10 +714,7 @@ class LiveStreamSession extends BubbleLiveSession {
     _incomingPackets = false;
     _incomingLevel = 0;
     await _sink.stop();
-    if (statusMessage?.startsWith('Recibiendo sonido') == true) {
-      statusMessage = null;
-    }
-    if (!_disposed) notifyListeners();
+    _refreshListen(force: true);
   }
 
   Future<void> _announce() async {
@@ -760,6 +795,7 @@ class LiveStreamSession extends BubbleLiveSession {
     if (!link.linkOpen) {
       unawaited(stopTransmit());
       unawaited(_stopReceiving());
+      _refreshListen(force: true);
       _seenGuests = -1;
       _seenOpen = link.linkOpen;
       return;
@@ -787,12 +823,9 @@ class LiveStreamSession extends BubbleLiveSession {
     if (device == null || !device.receivesLive) return;
     await link.sendControlToGuest(
       from,
-      LiveProtocol.startMessage(
-        streamId: streamId,
-        format: format,
-        targetIds: _targetIdsForWire(selection.receiverIds.toList()),
-      ),
+      _startPayload(streamId, format),
     );
+    await _sendSavedDelay(from);
     await link.sendControlToGuest(
       from,
       LiveProtocol.volumeMessage(
@@ -818,11 +851,7 @@ class LiveStreamSession extends BubbleLiveSession {
           if (format != null) {
             await link.sendControlToGuest(
               device.id,
-              LiveProtocol.startMessage(
-                streamId: streamId,
-                format: format,
-                targetIds: _targetIdsForWire(selection.receiverIds.toList()),
-              ),
+              _startPayload(streamId, format),
             );
           }
           await link.sendControlToGuest(device.id, message);
@@ -949,6 +978,8 @@ class LiveStreamSession extends BubbleLiveSession {
       final after = selection.devices.map((device) => device.receiveLabel).join();
       if (before != after && !_disposed) notifyListeners();
     }));
+    _refreshListen(force: true);
+    unawaited(_sampleTiming());
   }
 
   Future<void> _sendStatus() async {
@@ -971,6 +1002,7 @@ class LiveStreamSession extends BubbleLiveSession {
       playing: _playingLive,
       level: packets ? _incomingLevel : 0,
       offsetMs: link.isHost ? 0 : _clock.offsetMs,
+      playoutErrorMs: _playoutErrorMs,
     );
     _incomingPackets = false;
     _reportedPackets = packets;
@@ -1051,7 +1083,7 @@ class LiveStreamSession extends BubbleLiveSession {
 
   /// Ajuste fino de un receptor. Solo lo usa quien transmite.
   Future<void> setDeviceDelay(String id, int delayMs) async {
-    final clamped = delayMs.clamp(-200, 500);
+    final clamped = _clampManual(delayMs);
     _deviceDelay[id] = clamped;
     await _delays.write(id, clamped);
     final streamId = _outgoingStreamId ?? '';
@@ -1111,6 +1143,89 @@ class LiveStreamSession extends BubbleLiveSession {
     }
   }
 
+  int _clampManual(int delayMs) {
+    final min = _autoSyncPlayback ? -200 : -manualAdvanceLimitMs;
+    return delayMs.clamp(min, 500);
+  }
+
+  Map<String, dynamic> _startPayload(String streamId, LiveAudioFormat format) {
+    return LiveProtocol.startMessage(
+      streamId: streamId,
+      format: format,
+      targetIds: _targetIdsForWire(selection.receiverIds.toList()),
+      hostEpochMs: _hostEpochMs,
+      autoSync: autoSync,
+    );
+  }
+
+  Future<void> _sendSavedDelay(String id) async {
+    final delay = _deviceDelay[id] ?? await _delays.read(id);
+    if (delay == 0) return;
+    await link.sendControlToGuest(
+      id,
+      LiveProtocol.delayMessage(streamId: _outgoingStreamId ?? '', delayMs: delay),
+    );
+  }
+
+  void _applyManualWindow() {
+    if (_autoSyncPlayback) {
+      jitter.startPackets = null;
+      return;
+    }
+    final cushion = (manualAdvanceLimitMs + _manualDelayMs)
+        .clamp(0, manualAdvanceLimitMs);
+    final packets = (cushion / LiveAudioFormat.frameMs).ceil().clamp(1, jitter.targetPackets);
+    jitter.startPackets = packets;
+  }
+
+  void _refreshListen({bool force = false}) {
+    if (_disposed) return;
+    final label = listenLabel;
+    final level = receiveLevel;
+    final now = DateTime.now();
+    final changed = label != _shownListenLabel || level != _shownListenLevel;
+    if (!force && !changed) return;
+    final due = _lastListenNotify == null ||
+        now.difference(_lastListenNotify!) >= const Duration(milliseconds: 120);
+    if (!force && !due && label == _shownListenLabel) return;
+    _lastListenNotify = now;
+    _shownListenLabel = label;
+    _shownListenLevel = level;
+    if (label.isNotEmpty) statusMessage = label;
+    notifyListeners();
+  }
+
+  void _writeHeard(Uint8List pcm, int? captureMs) {
+    final format = _wireFormat;
+    final channels = format?.channels ?? 2;
+    _framesWritten += pcm.length ~/ (2 * channels);
+    if (captureMs != null && _hostEpochMs > 0) {
+      final audible = _schedule().localPlayMs(_hostEpochMs + captureMs) +
+          _outputLatencyMs;
+      _heard.add(_HeardMark(frameEnd: _framesWritten, audibleAtMs: audible));
+      if (_heard.length > 24) _heard.removeAt(0);
+    }
+    unawaited(_sink.write(pcm));
+  }
+
+  Future<void> _sampleTiming() async {
+    if (!_playingLive || _disposed) return;
+    final latency = await _sink.readOutputLatencyMs();
+    if (latency != null && latency >= 0) _outputLatencyMs = latency;
+    final presented = await _sink.readPresentedFrames();
+    if (presented == null || _heard.isEmpty) {
+      _playoutErrorMs = null;
+      return;
+    }
+    _HeardMark? mark;
+    for (final item in _heard) {
+      if (item.frameEnd <= presented) mark = item;
+    }
+    mark ??= _heard.first;
+    _playoutErrorMs =
+        DateTime.now().millisecondsSinceEpoch - mark.audibleAtMs;
+  }
+
   int _levelOf(Uint8List pcm) {
     if (pcm.length < 2) return 0;
     var sum = 0.0;
@@ -1123,6 +1238,12 @@ class LiveStreamSession extends BubbleLiveSession {
     final rms = math.sqrt(sum / samples);
     return (rms * 140).clamp(0, 100).round();
   }
+}
+
+class _HeardMark {
+  const _HeardMark({required this.frameEnd, required this.audibleAtMs});
+  final int frameEnd;
+  final int audibleAtMs;
 }
 
 class _PeerReceive {

@@ -123,6 +123,10 @@ class _Sink implements LiveAudioSink {
   Future<void> setVolume(double volume) async {}
   @override
   Future<void> stop() async {}
+  @override
+  Future<int?> readOutputLatencyMs() async => null;
+  @override
+  Future<int?> readPresentedFrames() async => null;
 }
 
 Future<void> _save(WidgetTester tester, String name) async {

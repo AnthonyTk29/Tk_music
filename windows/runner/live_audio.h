@@ -5,6 +5,7 @@
 // reproducción del audio en vivo que llega de otro dispositivo.
 // No escribe archivos: eso sigue siendo "Grabar mezcla" (loopback_recorder).
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <mutex>
@@ -45,6 +46,10 @@ class Player {
   void Write(const uint8_t* pcm, size_t bytes);
   void SetVolume(float volume);
   void Stop();
+  // Latencia del búfer de salida, o -1 si todavía no se puede medir.
+  int OutputLatencyMs() const;
+  // Cuadros que el dispositivo ya reprodujo, o -1.
+  long long PlayedFrames() const;
 
  private:
   void Run();
@@ -55,6 +60,8 @@ class Player {
   float volume_ = 1.0f;
   std::mutex mutex_;
   std::vector<uint8_t> queue_;
+  std::atomic<int> latency_ms_{-1};
+  std::atomic<long long> played_frames_{-1};
 };
 
 }  // namespace live_audio

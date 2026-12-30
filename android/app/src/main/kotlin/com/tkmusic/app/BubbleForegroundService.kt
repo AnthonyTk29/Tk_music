@@ -101,6 +101,12 @@ class BubbleForegroundService : Service() {
                 Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+            val hide = PendingIntent.getService(
+                context,
+                1,
+                Intent(context, BubbleForegroundService::class.java).setAction(ACTION_HIDE),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
             val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 Notification.Builder(context, channelId)
             } else {
@@ -112,6 +118,7 @@ class BubbleForegroundService : Service() {
                 .setSmallIcon(android.R.drawable.ic_media_play)
                 .setContentIntent(open)
                 .setOngoing(true)
+                .addAction(0, "Ocultar burbuja", hide)
                 .build()
             context.getSystemService(NotificationManager::class.java)?.notify(4302, notification)
         }

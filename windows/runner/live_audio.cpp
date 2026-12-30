@@ -223,6 +223,10 @@ void Player::SetVolume(float volume) {
   volume_ = std::clamp(volume, 0.0f, 1.0f);
 }
 
+int Player::OutputLatencyMs() const { return latency_ms_.load(); }
+
+long long Player::PlayedFrames() const { return played_frames_.load(); }
+
 void Player::Stop() {
   stop_ = true;
   if (thread_) {
@@ -269,11 +273,24 @@ void Player::Run() {
   UINT32 buffer_frames = 0;
   client->GetBufferSize(&buffer_frames);
   client->Start();
+  ComPtr<IAudioClock> clock;
+  client->GetService(IID_PPV_ARGS(&clock));
 
   while (!stop_) {
     Sleep(8);
     UINT32 padding = 0;
     if (FAILED(client->GetCurrentPadding(&padding))) break;
+    if (sample_rate_ > 0) {
+      latency_ms_ = static_cast<int>(padding * 1000 / sample_rate_);
+    }
+    if (clock) {
+      UINT64 position = 0;
+      UINT64 frequency = 0;
+      if (SUCCEEDED(clock->GetPosition(&position, nullptr)) &&
+          SUCCEEDED(clock->GetFrequency(&frequency)) && frequency > 0) {
+        played_frames_ = static_cast<long long>(position * sample_rate_ / frequency);
+      }
+    }
     const UINT32 free_frames = buffer_frames - padding;
     if (free_frames == 0) continue;
     BYTE* dest = nullptr;
@@ -299,6 +316,8 @@ void Player::Run() {
   }
 
   client->Stop();
+  latency_ms_ = -1;
+  played_frames_ = -1;
   if (SUCCEEDED(co)) CoUninitialize();
 }
 

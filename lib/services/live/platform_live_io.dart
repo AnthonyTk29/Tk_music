@@ -109,6 +109,26 @@ class _ChannelSink implements LiveAudioSink {
       await _channel.invokeMethod('playStop');
     } catch (_) {}
   }
+
+  @override
+  Future<int?> readOutputLatencyMs() async {
+    try {
+      final raw = await _channel.invokeMethod<Map>('playTiming');
+      return (raw?['outputLatencyMs'] as num?)?.toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<int?> readPresentedFrames() async {
+    try {
+      final raw = await _channel.invokeMethod<Map>('playTiming');
+      return (raw?['presentedFrames'] as num?)?.toInt();
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 class _ChannelOverlay implements FloatingOverlay {
