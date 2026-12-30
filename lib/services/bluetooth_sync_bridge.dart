@@ -406,6 +406,10 @@ class BluetoothSyncService implements SyncTransport {
   @override
   Future<void> disconnect() => _channel.invokeMethod('disconnect');
 
+  @override
+  Future<void> disconnectGuest(String address) =>
+      _channel.invokeMethod('disconnectGuest', {'address': address});
+
   static Uint8List _liveBytes(Object? raw) {
     if (raw is Uint8List) return raw;
     if (raw is List) return Uint8List.fromList(raw.cast<int>());

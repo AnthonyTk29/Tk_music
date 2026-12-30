@@ -26,10 +26,17 @@ import 'package:tk_music/services/wifi_sync_transport.dart';
 /// Transmitir el sonido del equipo. Módulo aparte de Sincronizar: no pide
 /// canciones ni usa su cola.
 class BroadcastScreen extends StatefulWidget {
-  const BroadcastScreen({super.key, this.debugSession});
+  const BroadcastScreen({
+    super.key,
+    this.debugSession,
+    this.debugPermissionGranted,
+  });
 
   /// Solo para pruebas y capturas: muestra una sesión ya enlazada.
   final BroadcastSession? debugSession;
+
+  /// Solo para pruebas: reemplaza el pedido de permiso de Bluetooth.
+  final Future<bool> Function()? debugPermissionGranted;
 
   @override
   State<BroadcastScreen> createState() => _BroadcastScreenState();
@@ -48,6 +55,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
   BroadcastInviteResult? _invite;
   final _joinCode = TextEditingController();
   final _invites = BroadcastInviteLoader();
+  Future<void> Function()? _retryAfterPermission;
 
   @override
   void initState() {
@@ -133,10 +141,15 @@ class _BroadcastScreenState extends State<BroadcastScreen>
     return true;
   }
 
-  Future<bool> _ensureBluetooth() async {
-    if (!isAndroidPlatform) return true;
-    final status = await Permission.bluetoothConnect.request();
-    if (status.isGranted) return true;
+  Future<bool> _ensureBluetooth({Future<void> Function()? retry}) async {
+    if (widget.debugPermissionGranted != null) {
+      if (await widget.debugPermissionGranted!()) return true;
+    } else {
+      if (!isAndroidPlatform) return true;
+      final status = await Permission.bluetoothConnect.request();
+      if (status.isGranted) return true;
+    }
+    _retryAfterPermission = retry;
     setState(() => _permissionError =
         'Hace falta el permiso de Bluetooth para enlazar dispositivos.');
     return false;
@@ -152,7 +165,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
       if (mounted) setState(() => _creating = false);
       return;
     }
-    if (!_useWifi && !await _ensureBluetooth()) {
+    if (!_useWifi && !await _ensureBluetooth(retry: _startHost)) {
       if (mounted) setState(() => _creating = false);
       return;
     }
@@ -233,7 +246,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
       await _joinInvite(parsed.invite!);
       return;
     }
-    if (!await _ensureBluetooth()) return;
+    if (!await _ensureBluetooth(retry: _joinTyped)) return;
     final devices = await BluetoothSyncService().getPairedDevices();
     final name = parsed.bluetoothName!.toLowerCase();
     PairedBluetoothDevice? host;
@@ -263,7 +276,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
           'Este dispositivo no puede usar Bluetooth para transmitir.');
       return;
     }
-    if (!await _ensureBluetooth()) return;
+    if (!await _ensureBluetooth(retry: () => _joinInvite(invite))) return;
     final devices = await BluetoothSyncService().getPairedDevices();
     final host = _findHost(invite, devices);
     if (host == null) {
@@ -287,7 +300,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
 
   Future<void> _joinBluetooth(PairedBluetoothDevice device) async {
     if (!await _closeSyncIfNeeded()) return;
-    if (!await _ensureBluetooth()) return;
+    if (!await _ensureBluetooth(retry: () => _joinBluetooth(device))) return;
     await _join(device.address, device.name);
   }
 
@@ -351,7 +364,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
           'Este dispositivo no puede usar Bluetooth para transmitir.');
       return;
     }
-    if (!await _ensureBluetooth()) return;
+    if (!await _ensureBluetooth(retry: _scanQr)) return;
     final devices = await BluetoothSyncService().getPairedDevices();
     final host = _findHost(invite, devices);
     if (host == null) {
@@ -385,7 +398,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
   }
 
   Future<void> _loadDevices() async {
-    if (!await _ensureBluetooth()) return;
+    if (!await _ensureBluetooth(retry: _loadDevices)) return;
     final devices = await BluetoothSyncService().getPairedDevices();
     if (mounted) setState(() => _devices = devices);
   }
@@ -452,8 +465,13 @@ class _BroadcastScreenState extends State<BroadcastScreen>
           Text(_permissionError!, style: TextStyle(color: theme.colorScheme.error)),
           TextButton(
             onPressed: () {
+              final retry = _retryAfterPermission;
               setState(() => _permissionError = null);
-              if (!_useWifi) unawaited(_loadDevices());
+              if (retry != null) {
+                unawaited(retry());
+              } else if (!_useWifi) {
+                unawaited(_loadDevices());
+              }
             },
             child: const Text('Reintentar'),
           ),

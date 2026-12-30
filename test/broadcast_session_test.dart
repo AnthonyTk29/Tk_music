@@ -34,6 +34,7 @@ class _Endpoint implements SyncTransport {
   final bool hosting;
   final _events = StreamController<BluetoothSyncEvent>.broadcast();
   String? address;
+  final disconnectedGuests = <String>[];
 
   @override
   String get label => net.label;
@@ -83,6 +84,11 @@ class _Endpoint implements SyncTransport {
 
   @override
   Future<void> disconnect() async {}
+
+  @override
+  Future<void> disconnectGuest(String address) async {
+    disconnectedGuests.add(address);
+  }
 
   @override
   Future<void> sendLiveTo(String address, List<int> packet) async {
@@ -289,6 +295,45 @@ void main() {
     expect(guest.isActive, isFalse);
     expect(BroadcastSession.active, isNull);
     expect(guest.notice, contains('Sincronizar'));
+  });
+
+  test('si el saludo caduca, se cierra solo ese invitado', () async {
+    final net = _Net('Bluetooth');
+    final hostTransport = net.endpoint(hosting: true);
+    final host = BroadcastSession(
+      transport: hostTransport,
+      localName: 'Sala',
+      handshakeRetry: const Duration(milliseconds: 20),
+      handshakeAttempts: 2,
+    );
+    addTearDown(host.stop);
+    await host.startHost();
+
+    final silent = net.endpoint(hosting: false);
+    silent.address = 'mudo';
+    net.guests['mudo'] = silent;
+    hostTransport._events.add(ConnectedEvent('Mudo', 'mudo'));
+    await _settle();
+    expect(host.connectedGuestCount, 0);
+
+    final guestTransport = net.endpoint(hosting: false);
+    final guest = BroadcastSession(
+      transport: guestTransport,
+      localName: 'Bueno',
+      handshakeRetry: const Duration(milliseconds: 20),
+      handshakeAttempts: 2,
+    );
+    addTearDown(guest.stop);
+    await guest.join('bueno', hostName: 'Sala');
+    await _settle();
+    expect(host.connectedGuestCount, 1);
+    expect(guest.isActive, isTrue);
+
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(hostTransport.disconnectedGuests, ['mudo']);
+    expect(host.connectedGuestCount, 1);
+    expect(guest.isActive, isTrue);
+    expect(host.isActive, isTrue);
   });
 
   test('al retomar la pantalla, la sesión deja de estar guardada para la burbuja',

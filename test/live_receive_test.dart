@@ -80,6 +80,9 @@ class _Endpoint implements SyncTransport {
   Future<void> disconnect() async {}
 
   @override
+  Future<void> disconnectGuest(String address) async {}
+
+  @override
   Future<void> sendLiveTo(String address, List<int> packet) async {
     final target = address == 'host' ? null : net.guests[address];
     final event = LiveFrameEvent(Uint8List.fromList(packet), address);

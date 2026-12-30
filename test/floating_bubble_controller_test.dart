@@ -54,6 +54,9 @@ class _IdleTransport implements SyncTransport {
   Future<void> disconnect() async {}
 
   @override
+  Future<void> disconnectGuest(String address) async {}
+
+  @override
   Future<void> sendLiveTo(String address, List<int> packet) async {}
 }
 

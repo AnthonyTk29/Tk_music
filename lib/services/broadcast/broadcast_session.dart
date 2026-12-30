@@ -14,6 +14,8 @@ class BroadcastSession extends LiveLink {
   BroadcastSession({
     required SyncTransport transport,
     required this.localName,
+    this.handshakeRetry = const Duration(seconds: 1),
+    this.handshakeAttempts = 8,
   }) : _bridge = transport;
 
   /// Sesión que sigue viva al salir de la pantalla con la burbuja activa.
@@ -27,6 +29,8 @@ class BroadcastSession extends LiveLink {
 
   final SyncTransport _bridge;
   final String localName;
+  final Duration handshakeRetry;
+  final int handshakeAttempts;
 
   @override
   final liveVersions = <String, int>{};
@@ -342,7 +346,7 @@ class BroadcastSession extends LiveLink {
   void _armHandshake() {
     _handshakeTimer?.cancel();
     _handshakeTries = 0;
-    _handshakeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _handshakeTimer = Timer.periodic(handshakeRetry, (_) {
       unawaited(_retryHandshake());
     });
   }
@@ -361,14 +365,22 @@ class BroadcastSession extends LiveLink {
           await _sendHelloTo(address);
         }
       }
-      if (_handshakeTries >= 8) {
+      if (_handshakeTries >= handshakeAttempts) {
         lastError = 'el otro equipo no respondió el saludo';
         handshakeStep = 'sin respuesta';
         statusMessage =
             'El otro dispositivo no confirmó el enlace. Cierra y vuelve a unirte.';
+        final expired = _pendingGuests.keys.toList();
         _pendingGuests.clear();
         _handshakeTimer?.cancel();
         _handshakeTimer = null;
+        for (final address in expired) {
+          _heard.remove(address);
+          _acked.remove(address);
+          try {
+            await _bridge.disconnectGuest(address);
+          } catch (_) {}
+        }
         notifyListeners();
       }
       return;
@@ -380,7 +392,7 @@ class BroadcastSession extends LiveLink {
     }
     _handshakeTries++;
     await _sendHello();
-    if (_handshakeTries >= 8) {
+    if (_handshakeTries >= handshakeAttempts) {
       lastError = 'el anfitrión no respondió el saludo';
       handshakeStep = 'sin respuesta';
       statusMessage =

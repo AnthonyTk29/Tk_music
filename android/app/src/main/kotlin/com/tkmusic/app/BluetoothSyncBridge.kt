@@ -24,11 +24,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 private val SYNC_UUID: UUID = UUID.fromString("8ce255c0-200a-11e0-ac64-0800200c9a66")
@@ -85,18 +81,7 @@ private class Connection(
     var incoming: IncomingFile? = null
     // Un solo escritor por conexión: el control y el audio salen en el
     // mismo orden en que se pidieron.
-    val outgoing = LinkedBlockingQueue<OutgoingFrame>()
-    val pendingLive = AtomicInteger(0)
-    @Volatile var writerRunning = true
-}
-
-private class OutgoingFrame(
-    val type: Int,
-    val payload: ByteArray,
-    val live: Boolean,
-    val done: CountDownLatch,
-) {
-    var error: Exception? = null
+    var writer: FrameWriteQueue? = null
 }
 
 /// Transporte Bluetooth Classic (RFCOMM) propio para "Sincronizar con otro
@@ -237,6 +222,11 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 }
             }
             "disconnect" -> disconnect(result)
+            "disconnectGuest" -> {
+                val address = call.argument<String>("address")
+                if (address == null) result.error("BAD_ARGS", "Falta address", null)
+                else disconnectGuest(address, result)
+            }
             else -> result.notImplemented()
         }
     }
@@ -493,7 +483,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
             address, socket, DataInputStream(socket.inputStream), DataOutputStream(socket.outputStream)
         )
         connections[address] = conn
-        startWriter(conn)
+        conn.writer = FrameWriteQueue(conn.output)
         activity.runOnUiThread {
             eventSink?.success(mapOf("type" to "connected", "deviceName" to name, "address" to address))
         }
@@ -563,7 +553,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 abortIncomingFile(conn)
                 val stillOurs = connections[conn.address] === conn
                 connections.remove(conn.address, conn)
-                conn.writerRunning = false
+                conn.writer?.close()
                 try { conn.socket.close() } catch (_: Exception) {}
                 if (stillOurs) {
                     emit(
@@ -669,40 +659,9 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
         )
     }
 
-    private fun startWriter(conn: Connection) {
-        thread(name = "bt-writer-${conn.address}") {
-            while (conn.writerRunning) {
-                val item = try {
-                    conn.outgoing.poll(200, TimeUnit.MILLISECONDS)
-                } catch (_: InterruptedException) {
-                    null
-                } ?: continue
-                try {
-                    conn.output.writeByte(item.type)
-                    conn.output.writeInt(item.payload.size)
-                    conn.output.write(item.payload)
-                    conn.output.flush()
-                } catch (e: Exception) {
-                    item.error = e
-                } finally {
-                    if (item.live) conn.pendingLive.decrementAndGet()
-                    item.done.countDown()
-                }
-            }
-        }
-    }
-
     private fun writeFrame(conn: Connection, type: Int, payload: ByteArray) {
-        val live = type == FRAME_LIVE
-        // El audio no puede atascar el control: si ya hay paquetes en cola,
-        // se tira el nuevo y el siguiente llega a tiempo.
-        if (live && conn.pendingLive.get() >= 8) return
-        val done = CountDownLatch(1)
-        val item = OutgoingFrame(type, payload, live, done)
-        if (live) conn.pendingLive.incrementAndGet()
-        conn.outgoing.put(item)
-        done.await()
-        item.error?.let { throw it }
+        val writer = conn.writer ?: throw IOException("La conexión ya se cerró")
+        writer.write(type, payload, live = type == FRAME_LIVE)
     }
 
     // Manda un archivo a UN invitado, en trozos: primero los últimos
@@ -752,13 +711,14 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                         val n = minOf(CHUNK_SIZE.toLong(), end - offset).toInt()
                         raf.seek(offset)
                         raf.readFully(buffer, 0, n)
-                        synchronized(conn) {
-                            conn.output.writeByte(FRAME_FILE_CHUNK)
-                            conn.output.writeInt(n + 8)
-                            conn.output.writeLong(offset)
-                            conn.output.write(buffer, 0, n)
-                            conn.output.flush()
+                        // El trozo también sale por la cola: el control
+                        // puede pasar entre trozo y trozo, sin mezclar bytes.
+                        val payload = ByteArray(8 + n)
+                        for (i in 0 until 8) {
+                            payload[i] = (offset shr (56 - 8 * i)).toByte()
                         }
+                        System.arraycopy(buffer, 0, payload, 8, n)
+                        writeFrame(conn, FRAME_FILE_CHUNK, payload)
                         offset += n
                         sent += n
                         if (sent == total || sent - lastEmitted >= PROGRESS_STEP) {
@@ -872,13 +832,23 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
         }
     }
 
+    private fun disconnectGuest(address: String, result: MethodChannel.Result) {
+        val conn = connections.remove(address)
+        if (conn != null) {
+            conn.cancelOutgoing = true
+            conn.writer?.close()
+            try { conn.socket.close() } catch (_: Exception) {}
+        }
+        result.success(null)
+    }
+
     private fun disconnect(result: MethodChannel.Result?) {
         running.set(false)
         try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
         for (conn in connections.values.toList()) {
             conn.cancelOutgoing = true
-            conn.writerRunning = false
+            conn.writer?.close()
             try { conn.socket.close() } catch (_: Exception) {}
         }
         connections.clear()

@@ -508,6 +508,8 @@ void BluetoothSyncPlugin::HandleMethodCall(
     SendLiveTo(address, packet, std::move(result));
   } else if (method == "disconnect") {
     Disconnect(std::move(result));
+  } else if (method == "disconnectGuest") {
+    DisconnectGuest(GetArgString(args, "address"), std::move(result));
   } else {
     result->NotImplemented();
   }
@@ -981,6 +983,9 @@ void BluetoothSyncPlugin::RemoveConnection(const std::shared_ptr<Connection>& co
 
 bool BluetoothSyncPlugin::WriteFrame(const std::shared_ptr<Connection>& conn, uint8_t type,
                                      const std::string& payload) {
+  // Único camino de salida: control, audio y trozos de archivo toman este
+  // candado y escriben el frame entero. El control puede pasar entre dos
+  // trozos porque cada trozo suelta el candado al terminar.
   std::lock_guard<std::mutex> lock(conn->write_mutex);
   return WriteFrameLocked(conn->socket, type, payload);
 }
@@ -1127,6 +1132,23 @@ void BluetoothSyncPlugin::SendLiveTo(const std::string& address,
     Reply(shared, WriteFrame(conn, kFrameLive, payload), "SEND_FAILED",
           "No se pudo mandar el audio en vivo");
   }).detach();
+}
+
+void BluetoothSyncPlugin::DisconnectGuest(const std::string& address, Result result) {
+  std::shared_ptr<Connection> conn;
+  {
+    std::lock_guard<std::mutex> lock(connections_mutex_);
+    auto it = connections_.find(address);
+    if (it != connections_.end()) {
+      conn = it->second;
+      connections_.erase(it);
+    }
+  }
+  if (conn) {
+    conn->cancel_outgoing.store(true);
+    closesocket(conn->socket);
+  }
+  result->Success();
 }
 
 void BluetoothSyncPlugin::Disconnect(Result result) {
