@@ -297,6 +297,18 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - **Resincronizar** (invitado) o **Resincronizar invitados** (anfitrión): vuelve a medir el reloj y se alinea con lo que suena.
 - **Reconectar** si se corta la conexión, sin volver a bajar lo que ya tenía.
 
+**Burbuja flotante y sonido en vivo**
+- En **Ajustes → Modo flotante** se prende una burbuja, como las de Messenger, que queda encima de otras apps (Android) o de otras ventanas (Windows).
+- Con una sesión de **Sincronizar** abierta, la burbuja captura **lo que el equipo está reproduciendo** (un video, otra app de música) y lo manda en vivo solo a los dispositivos que elijas. No usa el micrófono.
+- Al tocarla se abre un panel con los dispositivos conectados, un interruptor y el volumen de cada uno, y el botón **Transmitir** / **Detener**.
+- Mientras transmite, la burbuja muestra un anillo y la cantidad de dispositivos que reciben el sonido.
+- En Android, arrastrarla a la **X** de abajo la oculta y apaga el modo. En Windows, el clic derecho tiene **Abrir panel**, **Detener transmisión** y **Ocultar burbuja**.
+- Hace falta **Android 10 o superior**. Android pide compartir la pantalla en cada transmisión: es el permiso del sistema para capturar el audio de reproducción, no una grabación de la pantalla para guardarla. También hace falta **Mostrar sobre otras apps**.
+- Algunas apps no dejan capturar lo que reproducen y entregan silencio. Si el silencio dura, la app lo avisa. Que YouTube lo permita en un teléfono concreto hay que probarlo en ese equipo: no está confirmado.
+- En Windows la fuente es el sonido de la PC (loopback). La grabación de la mezcla del Modo DJ sigue igual, a un WAV.
+- El audio viaja por la misma sesión (Wi-Fi o Bluetooth) y **solo a los dispositivos elegidos**. Una versión anterior de TK Music ignora el vivo y sigue sincronizando canciones como siempre.
+- Demora estimada, no medida en un teléfono real: unos **135 ms por Wi-Fi** y unos **160 ms por Bluetooth** (captura, colchón de 60 ms, reproducción y red). El ajuste de **Sincronía** de cada equipo también corre el vivo.
+
 ## 13. Revisión de seguridad
 
 Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y muestra lo encontrado agrupado, con qué es, dónde está y qué conviene hacer. Nada se toca sin confirmar.
@@ -368,6 +380,7 @@ Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y
 | Controles del sistema | Notificación | Teclas y panel de Windows | — |
 | Sincronizar por **Wi-Fi** | ✅ | ✅ | ✅ |
 | Sincronizar por **Bluetooth** | ✅ | ✅ | — |
+| Burbuja flotante y sonido en vivo | ✅ (Android 10+) | ✅ | — |
 | Revisión de seguridad (motor propio) | ✅ (eliminar) | ✅ (+ cuarentena, mostrar carpetas) | ✅ (sin medir audios) |
 | Crashlytics | ✅ | — | — |
 
@@ -376,6 +389,7 @@ Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y
 - En Android 13 o superior, los archivos `.lrc` al lado de la canción pueden no ser accesibles (el sistema solo deja leer archivos de audio). Quedan la letra dentro del MP3 y la búsqueda en internet.
 - En Windows, la primera sesión por Wi-Fi puede mostrar un aviso del firewall: hay que permitir el acceso.
 - Algunas redes (Wi-Fi de hoteles o empresas) bloquean que los dispositivos se vean entre sí. Ahí conviene el hotspot de un teléfono o Bluetooth.
+- La burbuja flotante no captura el micrófono. En Android anterior a 10 no está disponible. Una app puede bloquear la captura de su audio y entonces llega silencio.
 - En **En línea**, la mayoría de las canciones solo se pueden escuchar: el botón de descarga aparece únicamente cuando el artista la liberó.
 - Las carátulas y letras de internet dependen de que la canción exista en esos catálogos; si no, la canción queda sin carátula o sin letra antes que mostrar una equivocada.
 

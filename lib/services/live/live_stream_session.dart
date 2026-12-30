@@ -96,6 +96,12 @@ class LiveStreamSession extends ChangeNotifier {
       await _overlay.hide();
     } else {
       bubble.setMode(true);
+      final permission = await _overlay.permission();
+      if (permission != OverlayPermission.granted) {
+        await _overlay.requestPermission();
+        statusMessage =
+            'Para ver la burbuja encima de otras apps, permití "Mostrar sobre otras apps".';
+      }
       await _refreshOverlay();
     }
     notifyListeners();
