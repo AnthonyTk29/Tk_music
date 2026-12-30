@@ -365,89 +365,14 @@ class FloatingLiveBridge(private val activity: Activity) {
         val status = call.argument<String>("status") ?: ""
         @Suppress("UNCHECKED_CAST")
         val devices = call.argument<List<Map<String, Any?>>>("devices") ?: emptyList()
-        val column = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(28, 24, 28, 24)
-            setBackgroundColor(Color.parseColor("#121A2C"))
-        }
-        column.addView(TextView(activity).apply {
-            text = "Transmitir sonido"
-            setTextColor(Color.WHITE)
-            textSize = 18f
-        })
-        column.addView(TextView(activity).apply {
-            text = source
-            setTextColor(Color.parseColor("#B4BED2"))
-            textSize = 13f
-        })
-        for (device in devices) {
-            val id = device["id"] as? String ?: continue
-            val name = device["name"] as? String ?: id
-            val enabled = device["enabled"] as? Boolean ?: true
-            val live = device["supportsLive"] as? Boolean ?: false
-            val volumeValue = (device["volume"] as? Number)?.toInt() ?: 80
-            val row = LinearLayout(activity).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(0, 16, 0, 8)
-            }
-            row.addView(TextView(activity).apply {
-                text = name
-                setTextColor(Color.WHITE)
-                textSize = 15f
-            })
-            row.addView(TextView(activity).apply {
-                text = when {
-                    !live -> "Actualizá TK Music en ese equipo"
-                    enabled -> "Conectado"
-                    else -> "Conectado · apagado para esta transmisión"
-                }
-                setTextColor(Color.parseColor("#A0AABE"))
-                textSize = 12f
-            })
-            row.addView(Switch(activity).apply {
-                isChecked = enabled && live
-                isEnabled = live
-                setOnCheckedChangeListener { _, checked ->
-                    emit("toggle", mapOf("id" to id, "enabled" to checked))
-                }
-            })
-            row.addView(SeekBar(activity).apply {
-                max = 100
-                progress = volumeValue
-                isEnabled = enabled && live
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        if (fromUser) emit("volume", mapOf("id" to id, "volume" to progress))
-                    }
-                    override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-                    override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-                })
-            })
-            column.addView(row)
-        }
-        if (status.isNotEmpty()) {
-            column.addView(TextView(activity).apply {
-                text = status
-                setTextColor(Color.parseColor("#FFC478"))
-                textSize = 12f
-            })
-        }
-        column.addView(TextView(activity).apply {
-            text = if (transmitting) "Detener" else "Transmitir a $count dispositivos"
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(0, 22, 0, 22)
-            setBackgroundColor(if (transmitting) Color.parseColor("#DC4048") else Color.parseColor("#2FA0FF"))
-            setOnClickListener { emit("transmit") }
-        })
-        column.addView(TextView(activity).apply {
-            text = "Cerrar"
-            setTextColor(Color.parseColor("#B4BED2"))
-            gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 0)
-            setOnClickListener { emit("closePanel") }
-        })
+        val column = LivePanelView(
+            activity,
+            onToggle = { id, enabled -> emit("toggle", mapOf("id" to id, "enabled" to enabled)) },
+            onVolume = { id, volume -> emit("volume", mapOf("id" to id, "volume" to volume)) },
+            onTransmit = { emit("transmit") },
+            onClose = { emit("closePanel") },
+        )
+        column.bind(transmitting, count, source, status, devices)
         val width = (activity.resources.displayMetrics.widthPixels * 0.86f).toInt()
         val params = WindowManager.LayoutParams(
             width,
@@ -464,24 +389,16 @@ class FloatingLiveBridge(private val activity: Activity) {
     private fun showCloseTarget() {
         if (closeTarget != null) return
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val size = (64 * activity.resources.displayMetrics.density).toInt()
-        val view = TextView(activity).apply {
-            text = "✕"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(Color.parseColor("#E23B3B"))
-            }
-        }
+        val view = CloseBubbleTargetView(activity)
         val params = WindowManager.LayoutParams(
-            size, size, overlayType(),
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         )
         params.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-        params.y = 48
+        params.y = 36
         wm.addView(view, params)
         closeTarget = view
     }

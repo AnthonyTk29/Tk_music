@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
@@ -31,7 +32,8 @@ class OrbitalBubbleView(context: Context) : View(context) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#3FD3FF")
         style = Paint.Style.STROKE
-        strokeWidth = dp(3f)
+        strokeWidth = dp(2.5f)
+        pathEffect = DashPathEffect(floatArrayOf(dp(7f), dp(5f)), 0f)
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#7EE7FF")
@@ -129,14 +131,33 @@ class OrbitalBubbleView(context: Context) : View(context) {
 
     private fun drawHeadphones(canvas: Canvas, cx: Float, cy: Float, bubbleRadius: Float) {
         val box = RectF(
-            cx - bubbleRadius * 0.42f,
-            cy - bubbleRadius * 0.38f,
-            cx + bubbleRadius * 0.42f,
-            cy + bubbleRadius * 0.28f,
+            cx - bubbleRadius * 0.46f,
+            cy - bubbleRadius * 0.42f,
+            cx + bubbleRadius * 0.46f,
+            cy + bubbleRadius * 0.18f,
         )
         canvas.drawArc(box, 200f, 140f, false, icon)
-        canvas.drawLine(box.left, cy, box.left, cy + bubbleRadius * 0.28f, icon)
-        canvas.drawLine(box.right, cy, box.right, cy + bubbleRadius * 0.28f, icon)
+        val cup = Paint(icon).apply { style = Paint.Style.FILL }
+        val cupW = bubbleRadius * 0.16f
+        val cupH = bubbleRadius * 0.34f
+        canvas.drawRoundRect(
+            box.left - cupW * 0.2f,
+            cy - cupH * 0.15f,
+            box.left + cupW,
+            cy + cupH,
+            cupW * 0.4f,
+            cupW * 0.4f,
+            cup,
+        )
+        canvas.drawRoundRect(
+            box.right - cupW,
+            cy - cupH * 0.15f,
+            box.right + cupW * 0.2f,
+            cy + cupH,
+            cupW * 0.4f,
+            cupW * 0.4f,
+            cup,
+        )
     }
 
     private fun syncAnimation() {
