@@ -6,7 +6,7 @@ import 'package:tk_music/services/artwork_bytes.dart';
 import 'package:tk_music/services/tag_overrides_store.dart';
 import 'package:tk_music/core/di/service_locator.dart';
 import 'package:tk_music/core/platform.dart';
-import 'package:tk_music/services/desktop_library_scanner.dart';
+import 'package:tk_music/services/desktop_hooks.dart';
 import 'package:tk_music/domain/failures/failures.dart';
 import 'package:tk_music/services/media_item_mapper.dart';
 import 'package:tk_music/domain/entities/song.dart';
@@ -21,14 +21,14 @@ class SongProvider extends ChangeNotifier {
     // segundo plano; si aparecen o desaparecen canciones, se actualiza sin
     // cortar lo que suena.
     if (isDesktopPlatform) {
-      DesktopLibraryScanner.instance.revision.addListener(_reloadQuietly);
+      DesktopHooks.libraryRevision?.addListener(_reloadQuietly);
     }
   }
 
   @override
   void dispose() {
     if (isDesktopPlatform) {
-      DesktopLibraryScanner.instance.revision.removeListener(_reloadQuietly);
+      DesktopHooks.libraryRevision?.removeListener(_reloadQuietly);
     }
     super.dispose();
   }

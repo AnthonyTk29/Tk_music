@@ -14,6 +14,7 @@ import 'package:tk_music/core/errors/error_reporter.dart';
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/core/theme/app_theme.dart';
 import 'package:tk_music/services/audio_handler.dart';
+import 'package:tk_music/desktop/register_desktop_features.dart';
 import 'package:tk_music/services/desktop_audio_handler.dart';
 import 'package:tk_music/presentation/navigation/breadcrumbs.dart';
 import 'package:tk_music/presentation/providers/permission_provider.dart';
@@ -64,6 +65,7 @@ void main() {
       };
     }
 
+    registerDesktopFeatures();
     await _runMain();
   }, (error, stack) {
     // Última red: cualquier excepción que nadie haya traducido a

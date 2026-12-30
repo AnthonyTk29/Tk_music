@@ -11,6 +11,7 @@ import 'active_profile.dart';
 import 'app_audio_handler.dart';
 import 'crossfade_coordinator.dart';
 import 'equalizer_controller.dart';
+import 'mpv_equalizer_controller.dart';
 import 'favorites_store.dart';
 import 'recent_songs_store.dart';
 import 'windows_media_controls.dart';

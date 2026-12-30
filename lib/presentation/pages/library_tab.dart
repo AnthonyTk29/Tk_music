@@ -11,10 +11,9 @@ import 'package:tk_music/presentation/providers/song_provider.dart';
 import 'package:tk_music/presentation/utils/playback_actions.dart';
 import 'package:tk_music/presentation/widgets/alphabet_index_bar.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
-import 'package:tk_music/presentation/widgets/dj/dj_file_browser.dart';
 import 'package:tk_music/presentation/widgets/song_artwork.dart';
 import 'package:tk_music/presentation/widgets/song_tile.dart';
-import 'package:tk_music/services/desktop_library_scanner.dart';
+import 'package:tk_music/services/desktop_hooks.dart';
 
 enum _ViewMode { songs, albums, artists, files }
 
@@ -40,7 +39,10 @@ class _LibraryTabState extends State<LibraryTab> {
 
     if (provider.loading) {
       // Desktop, primera vez: se está buscando en todos los discos.
-      if (isDesktopPlatform) return const _FirstScanProgress();
+      if (isDesktopPlatform) {
+        return DesktopHooks.firstScanProgress?.call() ??
+            const Center(child: CircularProgressIndicator());
+      }
       return const Center(child: CircularProgressIndicator());
     }
 
@@ -99,13 +101,14 @@ class _LibraryTabState extends State<LibraryTab> {
             _ViewMode.artists => _ArtistsList(songs: provider.songs),
             _ViewMode.files => Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                child: DjFileBrowser.forPlayer(
-                  librarySongs: provider.songs,
-                  onPlay: (song, queue) =>
-                      playSongList(queue, queue.indexOf(song)),
-                  onFilesDeleted: (paths) =>
-                      DesktopLibraryScanner.instance.removeFiles(paths),
-                ),
+                child: DesktopHooks.libraryFilesPane?.call(
+                      librarySongs: provider.songs,
+                      onPlay: (song, queue) =>
+                          playSongList(queue, queue.indexOf(song)),
+                      onFilesDeleted: (paths) =>
+                          DesktopHooks.removeLibraryFiles?.call(paths),
+                    ) ??
+                    const SizedBox.shrink(),
               ),
           },
         ),
@@ -114,69 +117,6 @@ class _LibraryTabState extends State<LibraryTab> {
   }
 }
 
-/// Desktop, primer arranque: el avance de la búsqueda de canciones en todos
-/// los discos (las próximas veces abre al instante con lo guardado).
-class _FirstScanProgress extends StatelessWidget {
-  const _FirstScanProgress();
-
-  @override
-  Widget build(BuildContext context) {
-    final scanner = DesktopLibraryScanner.instance;
-    final theme = Theme.of(context);
-    return ListenableBuilder(
-      listenable: scanner,
-      builder: (context, _) => Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 20),
-              Text('Buscando tus canciones en todos los discos…',
-                  style: theme.textTheme.titleMedium,
-                  textAlign: TextAlign.center),
-              const SizedBox(height: 8),
-              if (scanner.scanning)
-                Text(
-                  '${scanner.foundSoFar} archivos de audio en '
-                  '${scanner.foldersSoFar} carpetas',
-                  style: theme.textTheme.bodyMedium,
-                ),
-              const SizedBox(height: 4),
-              Text(
-                scanner.currentFolder,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-              if (scanner.unreadable.isNotEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  'No se pudo leer: '
-                  '${scanner.unreadable.map((u) => '${u.$1} (${u.$2})').join(', ')}'
-                  ' — se saltea y se sigue con los demás.',
-                  textAlign: TextAlign.center,
-                  style:
-                      theme.textTheme.bodySmall?.copyWith(color: Colors.amber),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Text(
-                'Solo la primera vez: después la biblioteca abre al instante '
-                'y se actualiza sola.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
 
 class _SongsView extends StatelessWidget {
   const _SongsView({required this.provider});

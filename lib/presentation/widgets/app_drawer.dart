@@ -4,7 +4,7 @@ import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/presentation/pages/settings_screen.dart';
 import 'package:tk_music/presentation/pages/about_screen.dart';
 import 'package:tk_music/presentation/pages/automix_screen.dart';
-import 'package:tk_music/presentation/pages/dj_screen.dart';
+import 'package:tk_music/services/desktop_hooks.dart';
 import 'package:tk_music/presentation/pages/equalizer_screen.dart';
 import 'package:tk_music/presentation/pages/external_storage_screen.dart';
 import 'package:tk_music/presentation/pages/help_screen.dart';
@@ -101,7 +101,11 @@ class AppDrawer extends StatelessWidget {
                       title: const Text('Modo DJ'),
                       subtitle: const Text(
                           'Dos decks, bucles, puntos, sincronía y grabación'),
-                      onTap: () => _push(context, const DjScreen()),
+                      onTap: () {
+                        final open = DesktopHooks.openDj;
+                        Navigator.of(context).pop();
+                        if (open != null) open(context);
+                      },
                     ),
                   ListTile(
                     leading: const Icon(Icons.speaker_group),

@@ -60,6 +60,13 @@ android {
         multiDexEnabled true
     }
 
+    // Release: un solo ABI, para que app-release.apk no cargue x86 ni las
+    // otras arquitecturas que meten Flutter, mobile_scanner y Crashlytics.
+    // Debug no filtra: el emulador puede seguir en x86 o x86_64.
+    // Teléfonos viejos de 32 bits:
+    //   flutter build apk --release -PtkReleaseAbi=armeabi-v7a
+    def releaseAbi = (project.findProperty('tkReleaseAbi') ?: 'arm64-v8a').toString()
+
     def keyPropertiesFile = rootProject.file('key.properties')
     def keyProperties = new Properties()
     if (keyPropertiesFile.exists()) {
@@ -76,6 +83,9 @@ android {
 
     buildTypes {
         release {
+            ndk {
+                abiFilters releaseAbi
+            }
             if (keyPropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
@@ -86,6 +96,22 @@ android {
             // completas para esas dependencias.
             minifyEnabled false
             shrinkResources false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Medido: sin esto el APK arm64 queda en ~37 MB porque las .so
+            // van sin comprimir. Comprimirlas baja el archivo por debajo de
+            // 25 MB; al instalar, Android las extrae y ocupan más en el
+            // teléfono. El objetivo pedido es el tamaño del archivo.
+            useLegacyPackaging true
+        }
+        resources {
+            excludes += [
+                '**/packages/media_kit/**',
+                'assets/flutter_assets/packages/media_kit/**',
+            ]
         }
     }
 
@@ -100,6 +126,17 @@ android {
 
 flutter {
     source '../..'
+    target 'lib/main_android.dart'
+}
+
+// `flutter build apk` pasa -Ptarget=lib/main.dart, el arranque de la PC.
+// La tarea de compilación de Android usa el punto de entrada sin Modo DJ.
+tasks.configureEach { task ->
+    if (task.name.startsWith('compileFlutterBuild')) {
+        task.doFirst {
+            task.targetPath = 'lib/main_android.dart'
+        }
+    }
 }
 
 dependencies {

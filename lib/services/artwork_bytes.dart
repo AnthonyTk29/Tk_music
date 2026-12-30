@@ -8,7 +8,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'package:tk_music/domain/entities/song.dart';
 
-import 'desktop_media_service.dart';
+import 'desktop_hooks.dart';
 import 'id3.dart';
 import 'artwork_colors.dart';
 import 'online_artwork.dart';
@@ -169,6 +169,6 @@ class ArtworkBytes {
         // Etiqueta ilegible: se prueba con la miniatura del sistema.
       }
     }
-    return DesktopMediaService.instance.artwork(path, size: size);
+    return DesktopHooks.artwork?.call(path, size);
   }
 }
