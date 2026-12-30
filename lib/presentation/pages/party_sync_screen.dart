@@ -19,6 +19,10 @@ import 'package:tk_music/presentation/widgets/sync_invite_card.dart';
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/services/device_name.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
+import 'package:tk_music/services/floating_mode_settings.dart';
+import 'package:tk_music/services/live/live_stream_session.dart';
+import 'package:tk_music/services/live/party_session.dart';
+import 'package:tk_music/services/live/platform_live_io.dart';
 import 'package:tk_music/services/party_sync_engine.dart';
 import 'package:tk_music/services/playlist_store.dart';
 import 'package:tk_music/services/sync_invite.dart';
@@ -40,6 +44,7 @@ class PartySyncScreen extends StatefulWidget {
 
 class _PartySyncScreenState extends State<PartySyncScreen> {
   PartySyncEngine _engine = PartySyncEngine();
+  LiveStreamSession? _live;
   _Step _step = _Step.chooseRole;
 
   /// Wi-Fi (recomendado: más rápido, más alcance y más invitados) o
@@ -65,7 +70,30 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   void initState() {
     super.initState();
     if (isAudioAvailable) sl<AudioHandler>().pause();
+    final held = PartySession.instance;
+    if (held.heldForBubble && held.engine != null) {
+      _engine.dispose();
+      _engine = held.engine!;
+      _live = held.live;
+    }
     unawaited(_loadDeviceName());
+  }
+
+  /// Engancha el audio en vivo a la sesión actual.
+  void _ensureLive() {
+    if (_live != null) return;
+    final io = createLiveIo();
+    _live = LiveStreamSession(
+      engine: _engine,
+      capture: io.capture,
+      sink: io.sink,
+      overlay: io.overlay,
+      localName: _deviceName,
+    );
+    PartySession.instance.attach(_engine, _live!);
+    if (FloatingModeSettings.instance.enabled) {
+      unawaited(_live!.setMode(true));
+    }
   }
 
   /// Cómo lo ven los demás (lista de anfitriones, reacciones).
@@ -85,6 +113,8 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
           : null,
       localName: _deviceName,
     );
+    _live?.dispose();
+    _live = null;
     old.dispose();
   }
 
@@ -95,7 +125,15 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
     // Salir con la flecha de atrás también cierra la sesión Bluetooth: si
     // no, la conexión quedaba abierta del lado nativo.
     final engine = _engine;
-    unawaited(engine.stop().whenComplete(engine.dispose));
+    final keep = FloatingModeSettings.instance.enabled &&
+        engine.status != PartySyncStatus.idle;
+    if (keep) {
+      _ensureLive();
+      PartySession.instance.hold();
+    } else {
+      _live?.dispose();
+      unawaited(engine.stop().whenComplete(engine.dispose));
+    }
     super.dispose();
   }
 
@@ -189,6 +227,7 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
 
   Widget _buildStep() {
     if (_engine.status != PartySyncStatus.idle) {
+      _ensureLive();
       return _SessionView(
         engine: _engine,
         room: _room,
@@ -447,7 +486,13 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   }
 
   Future<void> _exitSession() async {
-    await _engine.stop();
+    if (PartySession.instance.engine == _engine) {
+      await PartySession.instance.release();
+      _live = null;
+      _engine = PartySyncEngine();
+    } else {
+      await _engine.stop();
+    }
     setState(() {
       _step = _Step.chooseRole;
       _selectedGuestDevices.clear();
