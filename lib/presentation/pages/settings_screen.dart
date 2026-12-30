@@ -89,7 +89,8 @@ class SettingsScreen extends StatelessWidget {
                           ? 'Muestra la burbuja encima de otras ventanas, como el '
                               'navegador. No hace falta una sesión para verla.'
                           : 'Muestra la burbuja encima de otras apps, como '
-                              'YouTube. Para transmitir hace falta Android 10 '
+                              'YouTube. Enlaza los dispositivos en Transmitir '
+                              'sonido. Para transmitir hace falta Android 10 '
                               'o superior.'),
                   value: floating.enabled,
                   onChanged: (value) {

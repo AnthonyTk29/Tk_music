@@ -8,6 +8,7 @@ import 'package:tk_music/services/desktop_hooks.dart';
 import 'package:tk_music/presentation/pages/equalizer_screen.dart';
 import 'package:tk_music/presentation/pages/external_storage_screen.dart';
 import 'package:tk_music/presentation/pages/help_screen.dart';
+import 'package:tk_music/presentation/pages/broadcast_screen.dart';
 import 'package:tk_music/presentation/pages/party_sync_screen.dart';
 import 'package:tk_music/presentation/pages/playlists_tab.dart';
 import 'package:tk_music/presentation/pages/security_screen.dart';
@@ -113,6 +114,13 @@ class AppDrawer extends StatelessWidget {
                     subtitle: const Text(
                         'Misma música a la vez por Wi-Fi o Bluetooth'),
                     onTap: () => _push(context, const PartySyncScreen()),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.cell_tower),
+                    title: const Text('Transmitir sonido'),
+                    subtitle: const Text(
+                        'Enlaza dispositivos y transmite lo que suena'),
+                    onTap: () => _push(context, const BroadcastScreen()),
                   ),
                   ListTile(
                     leading: const Icon(Icons.equalizer),

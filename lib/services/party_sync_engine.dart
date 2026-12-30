@@ -814,6 +814,19 @@ class PartySyncEngine extends ChangeNotifier {
         await stop();
         statusMessage = 'El anfitrión terminó la sesión';
         if (!_disposed) notifyListeners();
+      case 'live_hello':
+        // Un invitado de Transmitir sonido llegó a este anfitrión.
+        if (isHost) {
+          await _sendTo(from, {'type': 'wrong_module', 'module': 'sync'});
+          statusMessage =
+              'Ese dispositivo intentó unirse desde Transmitir sonido.';
+          notifyListeners();
+        }
+      case 'wrong_module':
+        statusMessage = payload['module'] == 'live'
+            ? 'Ese anfitrión es de Transmitir sonido, no de Sincronizar.'
+            : 'Ese anfitrión es de otro módulo.';
+        notifyListeners();
       default:
         // Tipos nuevos (audio en vivo, etc.): una versión que no los
         // conoce los ignora y la sesión de siempre sigue igual.

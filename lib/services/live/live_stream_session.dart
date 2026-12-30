@@ -12,7 +12,7 @@ import 'package:tk_music/domain/live/live_packet.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
 import 'package:tk_music/domain/live/silence_detector.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
-import 'package:tk_music/services/party_sync_engine.dart';
+import 'package:tk_music/services/live/live_link.dart';
 
 import 'live_audio_io.dart';
 import 'pcm_frames.dart';
@@ -31,26 +31,25 @@ abstract class BubbleLiveSession extends ChangeNotifier {
   Future<void> stopTransmit();
 }
 
-/// Sesión de audio en vivo encima de una sesión de "Sincronizar".
+/// Sesión de audio en vivo encima del enlace de Transmitir sonido.
 ///
-/// Reusa la conexión, la lista de invitados y el ajuste de latencia. El
-/// audio solo sale hacia los dispositivos que el usuario dejó prendidos y
-/// que anunciaron el protocolo de vivo.
+/// El audio solo sale hacia los dispositivos que el usuario dejó prendidos
+/// y que anunciaron el protocolo de vivo.
 class LiveStreamSession extends BubbleLiveSession {
   LiveStreamSession({
-    required this.engine,
+    required this.link,
     required SystemAudioCapture capture,
     required LiveAudioSink sink,
     this.localName = 'Este dispositivo',
   })  : _capture = capture,
         _sink = sink {
-    engine.onLiveFrame = _onLiveFrame;
-    engine.onLiveControl = _onLiveControl;
-    engine.addListener(_onEngine);
+    link.onLiveFrame = _onLiveFrame;
+    link.onLiveControl = _onLiveControl;
+    link.addListener(_onEngine);
     unawaited(_announce());
   }
 
-  final PartySyncEngine engine;
+  final LiveLink link;
   final String localName;
   final SystemAudioCapture _capture;
   final LiveAudioSink _sink;
@@ -84,13 +83,13 @@ class LiveStreamSession extends BubbleLiveSession {
   bool get transmitting => _outgoingStreamId != null;
   bool get receiving => _incomingStreamId != null;
 
-  LiveDelayEstimate get delayEstimate => engine.isWifi
+  LiveDelayEstimate get delayEstimate => link.isWifi
       ? LiveDelayEstimate.wifi(buffer: jitter)
       : LiveDelayEstimate.bluetooth(buffer: jitter);
 
   @override
   String get sourceLabel =>
-      engine.transportLabel == 'Bluetooth' ? 'Sonido del teléfono' : _sourceForPlatform();
+      link.transportLabel == 'Bluetooth' ? 'Sonido del teléfono' : _sourceForPlatform();
 
   String _sourceForPlatform() {
     // El texto del panel: en la PC la fuente es el sonido de la PC.
@@ -156,7 +155,7 @@ class LiveStreamSession extends BubbleLiveSession {
     }
 
     final input = started.format!;
-    final wire = LiveAudioFormat.forTransport(engine.transportLabel);
+    final wire = LiveAudioFormat.forTransport(link.transportLabel);
     _wireFormat = wire;
     _framer = PcmFramer(input: input, output: wire);
     _sequence = 0;
@@ -237,17 +236,17 @@ class LiveStreamSession extends BubbleLiveSession {
 
   Future<void> _sendPackets(Uint8List packet) async {
     final targets = selection.receiverIds;
-    if (engine.isHost) {
+    if (link.isHost) {
       for (final id in targets) {
         if (!_livePeers.contains(id)) continue;
-        await engine.sendLivePacketTo(id, packet);
+        await link.sendLivePacketTo(id, packet);
       }
       return;
     }
     // El invitado solo habla con el anfitrión. Él reproduce si está
     // elegido y reenvía al resto de los elegidos.
-    final host = engine.hostAddress;
-    if (host != null) await engine.sendLivePacketTo(host, packet);
+    final host = link.hostAddress;
+    if (host != null) await link.sendLivePacketTo(host, packet);
   }
 
   void _onLiveFrame(LiveFrameEvent event) {
@@ -256,7 +255,7 @@ class LiveStreamSession extends BubbleLiveSession {
 
     // Anfitrión: si el vivo lo manda un invitado, reenviar a los otros
     // elegidos. El anfitrión reproduce solo si él está en la lista.
-    if (engine.isHost &&
+    if (link.isHost &&
         _incomingFrom != null &&
         event.address == _incomingFrom &&
         _incomingStreamId != null) {
@@ -264,7 +263,7 @@ class LiveStreamSession extends BubbleLiveSession {
     }
 
     if (_incomingStreamId == null) return;
-    if (engine.isHost && _incomingFrom != null && event.address != _incomingFrom) {
+    if (link.isHost && _incomingFrom != null && event.address != _incomingFrom) {
       return;
     }
     jitter.push(packet);
@@ -273,7 +272,7 @@ class LiveStreamSession extends BubbleLiveSession {
   Future<void> _relay(Uint8List packet, {required String except}) async {
     for (final id in _relayTargets) {
       if (id == except || id == 'host') continue;
-      await engine.sendLivePacketTo(id, packet);
+      await link.sendLivePacketTo(id, packet);
     }
   }
 
@@ -285,9 +284,12 @@ class LiveStreamSession extends BubbleLiveSession {
         final version = LiveProtocol.parseCapsVersion(message);
         if (version != null) {
           _livePeers.add(from);
-          engine.liveVersions[from] = version;
+          link.liveVersions[from] = version;
           unawaited(_refreshDevices());
-          if (engine.isHost) unawaited(_sendRoster());
+          if (link.isHost) {
+            unawaited(_sendRoster());
+            unawaited(_offerLiveToLateGuest(from));
+          }
         }
       case LiveProtocol.roster:
         final roster = LiveProtocol.parseRoster(message);
@@ -309,7 +311,7 @@ class LiveStreamSession extends BubbleLiveSession {
               .whereType<String>()
               .toList();
           _relayTargets = targets;
-          final forMe = engine.isGuest || targets.contains('host');
+          final forMe = link.isGuest || targets.contains('host');
           if (!forMe) {
             unawaited(_pausePlayback());
           } else if (!_playingLive) {
@@ -318,8 +320,8 @@ class LiveStreamSession extends BubbleLiveSession {
         }
       case LiveProtocol.volume:
         final to = message['to'] as String?;
-        if (engine.isHost && to != null && to != 'host') {
-          unawaited(engine.sendControlToGuest(to, {
+        if (link.isHost && to != null && to != 'host') {
+          unawaited(link.sendControlToGuest(to, {
             'type': LiveProtocol.volume,
             'streamId': message['streamId'],
             'volume': message['volume'],
@@ -349,8 +351,8 @@ class LiveStreamSession extends BubbleLiveSession {
 
     // Al invitado solo le llega el start si el anfitrión lo eligió (o se
     // lo reenvió). El anfitrión reproduce solo si él está en la lista.
-    final forMe = engine.isGuest || start.targetIds.contains('host');
-    if (engine.isHost) {
+    final forMe = link.isGuest || start.targetIds.contains('host');
+    if (link.isHost) {
       unawaited(_relayStart(start, from));
     }
     if (!forMe) {
@@ -361,11 +363,11 @@ class LiveStreamSession extends BubbleLiveSession {
   }
 
   Future<void> _relayStart(LiveStart start, String from) async {
-    for (final guest in engine.guests) {
+    for (final guest in link.guests) {
       if (guest.address == from) continue;
       if (!_livePeers.contains(guest.address)) continue;
       if (!start.targetIds.contains(guest.address)) continue;
-      await engine.sendControlToGuest(guest.address, LiveProtocol.startMessage(
+      await link.sendControlToGuest(guest.address, LiveProtocol.startMessage(
         streamId: start.streamId,
         format: start.format,
         targetIds: start.targetIds,
@@ -377,7 +379,7 @@ class LiveStreamSession extends BubbleLiveSession {
     // El ajuste fino de este equipo también corre el vivo: un parlante
     // Bluetooth atrasa, y latencyMs positivo adelanta el archivo. Acá se
     // atrasa el arranque lo mismo, para que el vivo salga junto.
-    final latency = math.max(0, engine.latencyMs);
+    final latency = math.max(0, link.latencyMs);
     if (latency > 0) {
       await Future<void>.delayed(Duration(milliseconds: latency));
     }
@@ -433,32 +435,32 @@ class LiveStreamSession extends BubbleLiveSession {
 
   Future<void> _announce() async {
     final message = LiveProtocol.capsMessage(name: localName);
-    if (engine.isHost) {
-      for (final guest in engine.guests) {
-        await engine.sendControlToGuest(guest.address, message);
+    if (link.isHost) {
+      for (final guest in link.guests) {
+        await link.sendControlToGuest(guest.address, message);
       }
-    } else if (engine.hostAddress != null) {
-      await engine.sendLiveControlTo(engine.hostAddress!, message);
+    } else if (link.hostAddress != null) {
+      await link.sendLiveControlTo(link.hostAddress!, message);
     }
   }
 
   Future<void> _sendRoster() async {
-    if (!engine.isHost) return;
+    if (!link.isHost) return;
     final devices = <({String id, String name, bool live})>[
       (id: 'host', name: localName, live: true),
-      for (final guest in engine.guests)
+      for (final guest in link.guests)
         (
           id: guest.address,
           name: guest.name,
           live: _livePeers.contains(guest.address),
         ),
     ];
-    for (final guest in engine.guests) {
+    for (final guest in link.guests) {
       final mine = [
         for (final device in devices)
           if (device.id != guest.address) device,
       ];
-      await engine.sendControlToGuest(
+      await link.sendControlToGuest(
           guest.address, LiveProtocol.rosterMessage(mine));
     }
   }
@@ -468,8 +470,8 @@ class LiveStreamSession extends BubbleLiveSession {
 
   Future<void> _refreshDevices() async {
     final connected = <LiveDevice>[];
-    if (engine.isHost) {
-      for (final guest in engine.guests) {
+    if (link.isHost) {
+      for (final guest in link.guests) {
         connected.add(LiveDevice(
           id: guest.address,
           name: guest.name,
@@ -477,11 +479,11 @@ class LiveStreamSession extends BubbleLiveSession {
         ));
       }
     } else {
-      if (_roster.isEmpty && engine.hostAddress != null) {
+      if (_roster.isEmpty && link.hostAddress != null) {
         connected.add(LiveDevice(
           id: 'host',
-          name: engine.hostName ?? 'Anfitrión',
-          supportsLive: _livePeers.contains(engine.hostAddress),
+          name: link.hostName ?? 'Anfitrión',
+          supportsLive: _livePeers.contains(link.hostAddress),
         ));
       } else {
         for (final device in _roster) {
@@ -498,24 +500,49 @@ class LiveStreamSession extends BubbleLiveSession {
   }
 
   int _seenGuests = -1;
-  PartySyncStatus? _seenStatus;
+  bool? _seenOpen;
 
   void _onEngine() {
-    if (engine.status == PartySyncStatus.idle) {
+    if (!link.linkOpen) {
       unawaited(stopTransmit());
       unawaited(_stopReceiving());
       _seenGuests = -1;
-      _seenStatus = engine.status;
+      _seenOpen = link.linkOpen;
       return;
     }
-    final guests = engine.connectedGuestCount;
-    if (guests != _seenGuests || engine.status != _seenStatus) {
+    final guests = link.connectedGuestCount;
+    if (guests != _seenGuests || link.linkOpen != _seenOpen) {
       _seenGuests = guests;
-      _seenStatus = engine.status;
+      _seenOpen = link.linkOpen;
       unawaited(_announce());
       unawaited(_refreshDevices());
-      if (engine.isHost) unawaited(_sendRoster());
+      if (link.isHost) unawaited(_sendRoster());
     }
+  }
+
+  /// Un invitado que se une cuando ya se está transmitiendo recibe el vivo.
+  Future<void> _offerLiveToLateGuest(String from) async {
+    final streamId = _outgoingStreamId;
+    final format = _wireFormat;
+    if (streamId == null || format == null || !link.isHost) return;
+    await _refreshDevices();
+    final device = selection[from];
+    if (device == null || !device.receivesLive) return;
+    await link.sendControlToGuest(
+      from,
+      LiveProtocol.startMessage(
+        streamId: streamId,
+        format: format,
+        targetIds: _targetIdsForWire(selection.receiverIds.toList()),
+      ),
+    );
+    await link.sendControlToGuest(
+      from,
+      LiveProtocol.volumeMessage(
+        streamId: streamId,
+        volume: selection[from]?.volume ?? 80,
+      ),
+    );
   }
 
   Future<void> _publishTargets() async {
@@ -526,13 +553,13 @@ class LiveStreamSession extends BubbleLiveSession {
       streamId: streamId,
       targetIds: _targetIdsForWire(targets),
     );
-    if (engine.isHost) {
+    if (link.isHost) {
       for (final device in selection.devices) {
         if (!device.connected || !device.supportsLive) continue;
         if (device.receivesLive) {
-          await engine.sendControlToGuest(device.id, message);
+          await link.sendControlToGuest(device.id, message);
         } else {
-          await engine.sendControlToGuest(
+          await link.sendControlToGuest(
               device.id, LiveProtocol.stopMessage(streamId));
         }
       }
@@ -544,7 +571,7 @@ class LiveStreamSession extends BubbleLiveSession {
   /// En el cable, el anfitrión se llama `host` para que el invitado lo
   /// reconozca. Las direcciones de los invitados quedan igual.
   List<String> _targetIdsForWire(List<String> targets) {
-    if (engine.isHost) return targets;
+    if (link.isHost) return targets;
     return [
       for (final id in targets) id,
     ];
@@ -552,26 +579,26 @@ class LiveStreamSession extends BubbleLiveSession {
 
   Future<void> _broadcastLive(
       Map<String, dynamic> message, List<String> ids) async {
-    if (engine.isHost) {
+    if (link.isHost) {
       for (final id in ids) {
         if (id == 'host') continue;
-        await engine.sendControlToGuest(id, message);
+        await link.sendControlToGuest(id, message);
       }
       return;
     }
-    final host = engine.hostAddress;
-    if (host != null) await engine.sendLiveControlTo(host, message);
+    final host = link.hostAddress;
+    if (host != null) await link.sendLiveControlTo(host, message);
   }
 
   Future<void> _sendControl(String id, Map<String, dynamic> message) async {
-    if (engine.isHost) {
-      await engine.sendControlToGuest(id, message);
+    if (link.isHost) {
+      await link.sendControlToGuest(id, message);
       return;
     }
-    final host = engine.hostAddress;
+    final host = link.hostAddress;
     if (host == null) return;
     // El volumen de un invitado hacia otro pasa por el anfitrión.
-    await engine.sendLiveControlTo(host, {
+    await link.sendLiveControlTo(host, {
       ...message,
       'to': id,
     });
@@ -580,9 +607,9 @@ class LiveStreamSession extends BubbleLiveSession {
   @override
   void dispose() {
     _disposed = true;
-    engine.onLiveFrame = null;
-    engine.onLiveControl = null;
-    engine.removeListener(_onEngine);
+    link.onLiveFrame = null;
+    link.onLiveControl = null;
+    link.removeListener(_onEngine);
     _captureSub?.cancel();
     _playTimer?.cancel();
     unawaited(_capture.stop());

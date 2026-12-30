@@ -155,6 +155,20 @@ class FileAbortedEvent extends BluetoothSyncEvent {
 /// lógica de sincronización en sí vive en [PartySyncEngine]; esto solo
 /// entrega los eventos crudos. Ver BluetoothSyncBridge.kt.
 class BluetoothSyncService implements SyncTransport {
+  BluetoothSyncService({
+    this.serviceUuid = syncServiceUuid,
+    this.serviceName = 'tk_music_sync',
+    this.windowsChannel = 22,
+  });
+
+  /// Sincronizar. Transmitir sonido usa [liveServiceUuid] y el canal 23.
+  static const syncServiceUuid = '8ce255c0-200a-11e0-ac64-0800200c9a66';
+  static const liveServiceUuid = '8ce255c1-200a-11e0-ac64-0800200c9a66';
+
+  final String serviceUuid;
+  final String serviceName;
+  final int windowsChannel;
+
   @override
   String get label => 'Bluetooth';
 
@@ -288,7 +302,11 @@ class BluetoothSyncService implements SyncTransport {
   }
 
   @override
-  Future<void> startHosting() => _channel.invokeMethod('startHosting');
+  Future<void> startHosting() => _channel.invokeMethod('startHosting', {
+        'uuid': serviceUuid,
+        'serviceName': serviceName,
+        'channel': windowsChannel,
+      });
 
   /// Direcciones de los dispositivos que tienen una sesión Bluetooth activa
   /// en este momento (no solo los conectados a esta app: cualquier ACL
@@ -319,8 +337,8 @@ class BluetoothSyncService implements SyncTransport {
   Future<void> connectToDevice(String address) =>
       _channel.invokeMethod('connectToDevice', {
         'address': address,
-        if (channelHints[address.toUpperCase()] != null)
-          'channel': channelHints[address.toUpperCase()],
+        'uuid': serviceUuid,
+        'channel': channelHints[address.toUpperCase()] ?? windowsChannel,
       });
 
   /// Le manda un archivo a un invitado. Viaja en trozos: mientras tanto los

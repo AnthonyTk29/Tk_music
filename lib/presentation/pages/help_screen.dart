@@ -162,15 +162,24 @@ class HelpScreen extends StatelessWidget {
                 'igual suena atrasado (por ejemplo con un parlante '
                 'Bluetooth), en "Sincronía" se sube su retraso hasta que '
                 'suene junto con los demás. '
-                'Con el Modo flotante (Ajustes) aparece una burbuja encima '
-                'de otras apps o ventanas, aunque no haya una sesión abierta. '
-                'Tócala, elige los dispositivos y transmite lo que está '
-                'sonando en este equipo. No usa el micrófono. Si no hay '
-                'dispositivos conectados, el panel muestra "Conectar '
-                'dispositivos". En Android hace falta permitir "Mostrar '
-                'sobre otras apps". Para transmitir hace falta Android 10 o '
-                'superior y aceptar el aviso de captura en cada transmisión. '
-                'Algunas apps entregan silencio: si pasa, la burbuja lo avisa.',
+                'Transmitir el sonido del equipo es otro módulo: Transmitir '
+                'sonido, en el menú. No hace falta elegir ni reproducir una '
+                'canción.',
+          ),
+          const _HelpSection(
+            icon: Icons.cell_tower,
+            title: 'Transmitir sonido',
+            body: 'Enlaza dispositivos por Wi-Fi o por Bluetooth, sin elegir '
+                'canciones. Por Bluetooth primero hay que emparejarlos en los '
+                'ajustes del sistema. El anfitrión muestra un QR propio de '
+                'este módulo: un QR de Sincronizar no sirve acá, y al revés '
+                'tampoco. Cuando ya están enlazados, abre otra app, toca la '
+                'burbuja y pulsa Transmitir. Al detener, el enlace sigue. '
+                'Si Sincronizar tiene una sesión abierta, la app avisa y te '
+                'deja cerrarla antes de abrir este enlace. No usa el '
+                'micrófono. En Android hace falta permitir "Mostrar sobre '
+                'otras apps". Para transmitir hace falta Android 10 o '
+                'superior y aceptar el aviso de captura en cada transmisión.',
           ),
           const _HelpSection(
             icon: Icons.equalizer,

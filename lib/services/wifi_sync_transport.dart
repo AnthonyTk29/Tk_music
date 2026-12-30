@@ -39,6 +39,9 @@ class WifiSyncService implements SyncTransport {
     InternetAddress? bindAddress,
     this.announce = true,
     this.helloTimeout = const Duration(seconds: 8),
+    this.serverPort = defaultServerPort,
+    this.discoveryPort = defaultDiscoveryPort,
+    this.module = 'sync',
   })  : _receiveDir = receiveDir ?? getTemporaryDirectory,
         _bindAddress = bindAddress ?? InternetAddress.anyIPv4;
 
@@ -46,14 +49,27 @@ class WifiSyncService implements SyncTransport {
   final Future<Directory> Function() _receiveDir;
   final InternetAddress _bindAddress;
 
+  /// Puerto TCP de este anfitrión. Sincronizar usa [defaultServerPort];
+  /// Transmitir sonido usa otro, para no pelearse por el mismo puerto.
+  final int serverPort;
+
+  /// Puerto UDP del anuncio. Cada módulo escucha el suyo.
+  final int discoveryPort;
+
+  /// `sync` o `live`. El invitado ignora anuncios del otro módulo.
+  final String module;
+
   /// Anunciarse en la red para que los invitados lo encuentren solos.
   final bool announce;
 
   /// Cuánto espera el invitado el saludo del anfitrión.
   final Duration helloTimeout;
 
-  static const serverPort = 47810;
-  static const discoveryPort = 47811;
+  static const defaultServerPort = 47810;
+  static const defaultDiscoveryPort = 47811;
+  static const liveServerPort = 47820;
+  static const liveDiscoveryPort = 47821;
+
   static const _frameHello = 0;
   static const _frameControl = 1;
   static const _frameFileStart = 3;
@@ -120,6 +136,7 @@ class WifiSyncService implements SyncTransport {
         'app': 'tk_music',
         'v': 1,
         'name': deviceName,
+        'module': module,
         'port': _server?.port ?? serverPort,
       }));
       for (final target in targets) {
@@ -178,7 +195,10 @@ class WifiSyncService implements SyncTransport {
   // ---------------------------------------------------------------------
 
   /// Anfitriones anunciándose en la red, actualizado en vivo.
-  static Stream<List<WifiHost>> discoverHosts() {
+  static Stream<List<WifiHost>> discoverHosts({
+    int discoveryPort = defaultDiscoveryPort,
+    String module = 'sync',
+  }) {
     late StreamController<List<WifiHost>> controller;
     RawDatagramSocket? socket;
     Timer? pruneTimer;
@@ -211,6 +231,8 @@ class WifiSyncService implements SyncTransport {
             final data =
                 jsonDecode(utf8.decode(datagram.data)) as Map<String, dynamic>;
             if (data['app'] != 'tk_music') return;
+            final announced = data['module'] as String? ?? 'sync';
+            if (announced != module) return;
             final address = '${datagram.address.address}:${data['port']}';
             hosts[address] = WifiHost(
               name: data['name'] as String? ?? datagram.address.address,
@@ -249,7 +271,7 @@ class WifiSyncService implements SyncTransport {
         .toList();
     final errors = <String>[];
     for (final candidate in candidates) {
-      final (host, port) = _parseAddress(candidate);
+      final (host, port) = _parseAddress(candidate, serverPort);
       _Peer? peer;
       try {
         final socket = await Socket.connect(host, port,
@@ -273,14 +295,15 @@ class WifiSyncService implements SyncTransport {
     );
   }
 
-  static (String, int) _parseAddress(String address) {
+  static (String, int) _parseAddress(String address,
+      [int fallbackPort = defaultServerPort]) {
     final trimmed = address.trim();
     final colon = trimmed.lastIndexOf(':');
     if (colon > 0) {
       final port = int.tryParse(trimmed.substring(colon + 1));
       if (port != null) return (trimmed.substring(0, colon), port);
     }
-    return (trimmed, serverPort);
+    return (trimmed, fallbackPort);
   }
 
   // ---------------------------------------------------------------------

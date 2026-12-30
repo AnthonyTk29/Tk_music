@@ -19,9 +19,10 @@ import 'package:tk_music/presentation/providers/song_provider.dart';
 import 'package:tk_music/presentation/pages/music_player_screen.dart';
 import 'package:tk_music/presentation/pages/profile_picker_screen.dart';
 import 'package:tk_music/presentation/pages/request_permission_screen.dart';
-import 'package:tk_music/presentation/pages/party_sync_screen.dart';
+import 'package:tk_music/presentation/pages/broadcast_screen.dart';
 import 'package:tk_music/presentation/pages/splash_screen.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
+import 'package:tk_music/services/broadcast/broadcast_settings.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/live/floating_bubble_controller.dart';
 import 'package:tk_music/services/live/platform_live_io.dart';
@@ -77,6 +78,7 @@ Future<void> _runMain() async {
   await Future.wait([
     PlaybackSettings.instance.load(),
     FloatingModeSettings.instance.load(),
+    BroadcastSettings.instance.load(),
     TagOverridesStore.instance.load(),
     TrackFeaturesStore.instance.warmUp(),
   ]);
@@ -185,7 +187,7 @@ class _AppShellState extends State<_AppShell> {
     super.initState();
     _connectSub = FloatingBubbleController.instance?.connectRequests.stream.listen((_) {
       final nav = ErrorReporter.instance.navigatorKey.currentState;
-      nav?.push(MaterialPageRoute<void>(builder: (_) => const PartySyncScreen()));
+      nav?.push(MaterialPageRoute<void>(builder: (_) => const BroadcastScreen()));
     });
     // Tiempo fijo para que el logo se alcance a ver; la inicialización real
     // (permisos, perfil, biblioteca) ya corre en paralelo desde main().

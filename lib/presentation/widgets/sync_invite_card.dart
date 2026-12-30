@@ -57,7 +57,7 @@ class _SyncInviteCardState extends State<SyncInviteCard> {
         transport: InviteTransport.wifi,
         room: widget.room,
         addresses: addresses,
-        port: widget.port ?? WifiSyncService.serverPort,
+        port: widget.port ?? WifiSyncService.defaultServerPort,
       );
     }
     final local = await BluetoothSyncService().localAdapter();

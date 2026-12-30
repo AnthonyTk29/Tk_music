@@ -84,6 +84,33 @@ SOCKADDR_BTH g_sdp_local_addr = {};
 CSADDR_INFO g_sdp_csaddr = {};
 std::wstring g_sdp_service_name = L"tk_music_sync";
 GUID g_sdp_service_uuid = kSyncServiceUuid;
+ULONG g_preferred_channel = kPreferredChannel;
+
+std::wstring Utf8ToWide(const std::string& text);
+
+bool ParseUuid(const std::string& text, GUID* out) {
+  unsigned int d1 = 0, d2 = 0, d3 = 0, b[8] = {};
+  if (sscanf(text.c_str(), "%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x", &d1, &d2, &d3,
+             &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &b[6], &b[7]) != 11) {
+    return false;
+  }
+  out->Data1 = d1;
+  out->Data2 = static_cast<unsigned short>(d2);
+  out->Data3 = static_cast<unsigned short>(d3);
+  for (int i = 0; i < 8; i++) out->Data4[i] = static_cast<unsigned char>(b[i]);
+  return true;
+}
+
+void ApplyService(const std::string& uuid, const std::string& name, int64_t channel) {
+  GUID parsed = kSyncServiceUuid;
+  if (!uuid.empty() && ParseUuid(uuid, &parsed)) {
+    g_sdp_service_uuid = parsed;
+  } else {
+    g_sdp_service_uuid = kSyncServiceUuid;
+  }
+  g_sdp_service_name = name.empty() ? L"tk_music_sync" : Utf8ToWide(name);
+  g_preferred_channel = channel > 0 ? static_cast<ULONG>(channel) : kPreferredChannel;
+}
 
 WSAQUERYSETW BuildSdpQuery() {
   WSAQUERYSETW query = {};
@@ -444,8 +471,12 @@ void BluetoothSyncPlugin::HandleMethodCall(
     }
     result->Success(flutter::EncodableValue(active));
   } else if (method == "startHosting") {
+    ApplyService(GetArgString(args, "uuid"), GetArgString(args, "serviceName"),
+                 GetArgInt(args, "channel"));
     StartHosting(std::move(result));
   } else if (method == "connectToDevice") {
+    ApplyService(GetArgString(args, "uuid"), GetArgString(args, "serviceName"),
+                 GetArgInt(args, "channel"));
     ConnectToDevice(GetArgString(args, "address"), std::move(result));
   } else if (method == "sendSongFileTo") {
     OutgoingFile file;
@@ -585,7 +616,7 @@ void BluetoothSyncPlugin::StartHosting(Result result) {
   SOCKADDR_BTH bind_addr = {};
   bind_addr.addressFamily = AF_BTH;
   bind_addr.btAddr = 0;                  // cualquier radio local
-  bind_addr.port = kPreferredChannel;    // el canal conocido, si está libre
+  bind_addr.port = g_preferred_channel;    // el canal conocido, si está libre
   bool bound =
       bind(server, reinterpret_cast<SOCKADDR*>(&bind_addr), sizeof(bind_addr)) != SOCKET_ERROR;
   if (!bound) {
@@ -684,7 +715,7 @@ void BluetoothSyncPlugin::ConnectToDevice(const std::string& address, Result res
     SOCKADDR_BTH target = {};
     target.addressFamily = AF_BTH;
     target.btAddr = remote;
-    target.serviceClassId = kSyncServiceUuid;
+    target.serviceClassId = g_sdp_service_uuid;
     // port = 0 es lo que le pide a Windows resolver el canal por SDP con
     // serviceClassId. (BT_PORT_ANY es para bind(), no para connect().)
     target.port = 0;

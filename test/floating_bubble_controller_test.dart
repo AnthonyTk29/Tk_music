@@ -8,7 +8,6 @@ import 'package:tk_music/services/live/floating_bubble_controller.dart';
 import 'package:tk_music/services/live/live_audio_io.dart';
 import 'package:tk_music/domain/live/live_device.dart';
 import 'package:tk_music/services/live/live_stream_session.dart';
-import 'package:tk_music/services/live/party_session.dart';
 
 class _FakeLiveSession extends BubbleLiveSession {
   @override
@@ -89,16 +88,11 @@ void main() {
     await FloatingModeSettings.instance.load();
     await FloatingModeSettings.instance.setEnabled(false);
     overlay = FakeOverlay();
-    controller = FloatingBubbleController(
-      overlay: overlay,
-      party: PartySession.instance,
-    );
-    await PartySession.instance.release();
+    controller = FloatingBubbleController(overlay: overlay);
   });
 
   tearDown(() async {
     controller.dispose();
-    await PartySession.instance.release();
     await FloatingModeSettings.instance.setEnabled(false);
   });
 
@@ -149,14 +143,13 @@ void main() {
     final showsBefore = overlay.shows;
 
     final live = _FakeLiveSession();
-    PartySession.instance.live = live;
-    PartySession.instance.notifyListeners();
+    controller.attachLive(live);
     await Future<void>.delayed(Duration.zero);
 
     expect(controller.live, same(live));
     expect(overlay.shows, greaterThan(showsBefore));
 
-    await PartySession.instance.release();
+    controller.attachLive(null);
     await Future<void>.delayed(Duration.zero);
 
     expect(controller.live, isNull);

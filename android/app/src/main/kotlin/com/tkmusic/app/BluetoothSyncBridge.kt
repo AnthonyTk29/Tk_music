@@ -168,12 +168,13 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 }
             }
             "getActiveSessions" -> getActiveSessions(result)
-            "startHosting" -> startHosting(result)
+            "startHosting" -> startHosting(call, result)
             "connectToDevice" -> {
                 val address = call.argument<String>("address")
                 val channel = call.argument<Number>("channel")?.toInt()
+                val uuid = uuidFrom(call.argument<String>("uuid"))
                 if (address == null) result.error("BAD_ARGS", "Falta address", null)
-                else connectToDevice(address, channel, result)
+                else connectToDevice(address, channel, uuid, result)
             }
             "sendSongFileTo" -> {
                 val address = call.argument<String>("address")
@@ -331,17 +332,24 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     // ahora sigue aceptando en loop hasta llegar a MAX_GUESTS invitados (o
     // hasta que se llame a disconnect(), que corta el accept() bloqueado
     // cerrando el socket del servidor).
-    private fun startHosting(result: MethodChannel.Result) {
+    private fun uuidFrom(text: String?): UUID {
+        if (text.isNullOrBlank()) return SYNC_UUID
+        return try { UUID.fromString(text) } catch (_: Exception) { SYNC_UUID }
+    }
+
+    private fun startHosting(call: MethodCall, result: MethodChannel.Result) {
         if (adapter == null || !hasBluetoothPermission()) {
             result.error("NO_PERMISSION", "Falta Bluetooth o el permiso", null)
             return
         }
+        val uuid = uuidFrom(call.argument<String>("uuid"))
+        val serviceName = call.argument<String>("serviceName") ?: "tk_music_sync"
         running.set(true)
         thread {
             var reportedReady = false
             try {
                 val server =
-                    adapter.listenUsingRfcommWithServiceRecord("tk_music_sync", SYNC_UUID)
+                    adapter.listenUsingRfcommWithServiceRecord(serviceName, uuid)
                 serverSocket = server
                 activity.runOnUiThread { result.success(null) }
                 reportedReady = true
@@ -378,7 +386,12 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     //  3. el canal RFCOMM directo (el del QR y el fijo del anfitrión Windows),
     //     sin pasar por SDP.
     // Si todas fallan, el error dice qué pasó con cada una.
-    private fun connectToDevice(address: String, channelHint: Int?, result: MethodChannel.Result) {
+    private fun connectToDevice(
+        address: String,
+        channelHint: Int?,
+        uuid: UUID,
+        result: MethodChannel.Result,
+    ) {
         if (adapter == null || !hasBluetoothPermission()) {
             result.error("NO_PERMISSION", "Falta Bluetooth o el permiso", null)
             return
@@ -392,10 +405,13 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
             }
             try { adapter.cancelDiscovery() } catch (_: SecurityException) {}
             val attempts = mutableListOf<Pair<String, () -> BluetoothSocket>>(
-                "servicio" to { device.createRfcommSocketToServiceRecord(SYNC_UUID) },
-                "servicio sin cifrar" to { device.createInsecureRfcommSocketToServiceRecord(SYNC_UUID) },
+                "servicio" to { device.createRfcommSocketToServiceRecord(uuid) },
+                "servicio sin cifrar" to { device.createInsecureRfcommSocketToServiceRecord(uuid) },
             )
-            for (channel in listOfNotNull(channelHint, WINDOWS_HOST_CHANNEL).distinct()) {
+            // El canal 22 es el de Sincronizar en Windows. Transmitir sonido
+            // usa el 23: no hay que caer al canal del otro módulo.
+            val fallbackChannel = if (uuid == SYNC_UUID) WINDOWS_HOST_CHANNEL else 23
+            for (channel in listOfNotNull(channelHint, fallbackChannel).distinct()) {
                 attempts += "canal $channel" to { rfcommOnChannel(device, channel, secure = true) }
                 attempts += "canal $channel sin cifrar" to { rfcommOnChannel(device, channel, secure = false) }
             }

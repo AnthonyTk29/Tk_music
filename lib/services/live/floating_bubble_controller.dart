@@ -6,7 +6,7 @@ import 'package:tk_music/domain/live/floating_bubble_state.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/live/live_audio_io.dart';
 import 'package:tk_music/services/live/live_stream_session.dart';
-import 'package:tk_music/services/live/party_session.dart';
+import 'package:tk_music/services/broadcast/broadcast_session.dart';
 
 /// Dueño de la burbuja. No depende de que haya una sesión de Sincronizar:
 /// el modo se puede prender desde Ajustes y la burbuja aparece igual.
@@ -15,20 +15,16 @@ class FloatingBubbleController extends ChangeNotifier
   FloatingBubbleController({
     required FloatingOverlay overlay,
     FloatingModeSettings? settings,
-    PartySession? party,
   })  : _overlay = overlay,
-        _settings = settings ?? FloatingModeSettings.instance,
-        _party = party ?? PartySession.instance {
+        _settings = settings ?? FloatingModeSettings.instance {
     _overlaySub = _overlay.actions.listen(_onAction);
     _settings.addListener(_onSettings);
-    _party.addListener(_onParty);
   }
 
   static FloatingBubbleController? instance;
 
   final FloatingOverlay _overlay;
   final FloatingModeSettings _settings;
-  final PartySession _party;
   final bubble = FloatingBubbleState();
 
   StreamSubscription<OverlayAction>? _overlaySub;
@@ -49,7 +45,7 @@ class FloatingBubbleController extends ChangeNotifier
       WidgetsBinding.instance.addObserver(this);
       _observing = true;
     }
-    _attachParty();
+    attachLive(BroadcastSession.held?.live);
     if (_settings.enabled) {
       await _showIfAllowed(requestIfMissing: false);
     }
@@ -108,10 +104,8 @@ class FloatingBubbleController extends ChangeNotifier
     unawaited(setEnabled(_settings.enabled));
   }
 
-  void _onParty() => _attachParty();
-
-  void _attachParty() {
-    final next = _party.live;
+  /// La sesión de Transmitir sonido engancha su vivo acá.
+  void attachLive(BubbleLiveSession? next) {
     if (identical(next, _live)) {
       unawaited(_refreshOverlay());
       return;
@@ -241,7 +235,6 @@ class FloatingBubbleController extends ChangeNotifier
     }
     _overlaySub?.cancel();
     _settings.removeListener(_onSettings);
-    _party.removeListener(_onParty);
     _live?.removeListener(_onLive);
     connectRequests.close();
     if (identical(instance, this)) instance = null;
