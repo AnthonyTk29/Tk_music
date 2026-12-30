@@ -171,6 +171,24 @@ class HelpScreen extends StatelessWidget {
                 'espectro en vivo. Se guarda solo y se mantiene activado la '
                 'próxima vez que abras la app.',
           ),
+          _HelpSection(
+            icon: Icons.health_and_safety_outlined,
+            title: 'Revisión de seguridad',
+            body: 'En el menú, "Revisión de seguridad" revisa tu biblioteca, '
+                'la carpeta de WhatsApp (en el teléfono) o la carpeta o '
+                'pendrive que elijas. Encuentra audios vacíos, dañados o '
+                'incompletos, programas disfrazados de canción (por ejemplo '
+                '"tema.mp3.exe" o un .mp3 que por dentro es un programa), '
+                'scripts sospechosos y el virus de acceso directo que '
+                'esconde tus carpetas en los pendrives. '
+                'Lo hace el motor propio de la app, sin depender de ningún '
+                'antivirus: reconoce virus conocidos por su huella (tocá la '
+                'nube para bajar las firmas nuevas) y mira por dentro '
+                'programas, scripts y apps para ver si hacen cosas de virus. '
+                '${isDesktopPlatform ? 'Lo encontrado se manda a cuarentena (se puede restaurar) o a la Papelera, y las carpetas escondidas se vuelven a mostrar. ' : 'Lo encontrado se puede eliminar; Android puede pedirte que lo confirmes. '}'
+                'Nada se toca sin que lo confirmes, y no reemplaza a un '
+                'antivirus completo.',
+          ),
           const _HelpSection(
             icon: Icons.lyrics_outlined,
             title: 'Letras',

@@ -128,6 +128,8 @@ lib/
 │   └── utils/formatters.dart                    # formatDuration()
 ├── domain/                                      # Dart puro
 │   ├── entities/                                # Song, Playlist, Profile, stableSongId…
+│   ├── security/                                # motor propio: qué es peligroso o está dañado
+│   │                                            #   (firmas, programas PE, scripts, APK, audios)
 │   ├── failures/failures.dart                   # fallas de los casos de uso
 │   ├── repositories/                            # SongRepository, ProfileRepository, AudioImportRepository
 │   └── usecases/                                # GetSongs, RequestPermission
@@ -145,6 +147,8 @@ lib/
     ├── media_item_mapper.dart                   # Song -> MediaItem (audio_service)
     ├── dj/                                      # decks, mezclador, controladores MIDI, archivos
     ├── whatsapp_files.dart                      # carpeta de WhatsApp (SAF) y sus preferencias
+    ├── security/                                # revisión de seguridad: firmas, Windows
+    │                                            #   (cuarentena, attrib) y Android (SecurityBridge.kt)
     └── …                                        # sincronización, Automix, carátulas, stores
 ```
 

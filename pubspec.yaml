@@ -35,6 +35,9 @@ dependencies:
     sdk: flutter
   # @immutable en las entidades del dominio sin depender de Flutter.
   meta: ^1.16.0
+  # Revisión de seguridad: huellas SHA-256 y leer el manifiesto de las APK.
+  crypto: ^3.0.7
+  archive: ^4.3.0
 
 
   # The following adds the Cupertino Icons font to your application.
@@ -125,6 +128,11 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+
+  assets:
+    # Firmas de virus conocidos para la Revisión de seguridad (base inicial;
+    # la app suma las nuevas al actualizar).
+    - assets/security/firmas_base.tsv
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware

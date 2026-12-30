@@ -7,7 +7,7 @@ Reproductor de música para **Android** y **Windows** (con soporte parcial para 
 ## 1. Interfaz
 
 - **Barra de abajo:** Principal, Buscar, Biblioteca, Favoritos y **En línea**.
-- **Menú lateral:** Listas de reproducción, Almacenamiento externo, Audios de WhatsApp (solo Android), Mezclador automático, Modo DJ (solo desktop), Sincronizar con otro dispositivo, Ecualizador, Ajustes, Guía de uso y Acerca de.
+- **Menú lateral:** Listas de reproducción, Almacenamiento externo, Audios de WhatsApp (solo Android), Mezclador automático, Modo DJ (solo desktop), Sincronizar con otro dispositivo, Ecualizador, Revisión de seguridad, Ajustes, Guía de uso y Acerca de.
 - **Logo y nombre "TK Music" en todas las pantallas:** arriba el logo y el nombre, y debajo, en chico, el nombre de la pantalla ("Letra", "Ajustes"…). En elegir perfil y en el primer uso aparece en grande. Si el nombre de la pantalla no entra, se corta con "…".
 - **Migas de pan (breadcrumbs) en todas las pantallas:** en cualquier pantalla abierta encima de otra, debajo del logo se ve el camino hasta ahí, por ejemplo **Inicio › Biblioteca › Artistas › Bad Bunny**, **Inicio › Almacenamiento externo › Pendrive › Música** o **Inicio › Reproduciendo › Letra**. Cada miga anterior se toca para volver directo a esa pantalla (sin ir de a una con Atrás); la actual queda resaltada. Si el camino no entra, se desliza y se ve siempre el final.
   - En los gestores de carpetas (Modo DJ y Biblioteca → Archivos en la PC, Audios de WhatsApp en Android) hay además una barra con la ruta de carpetas (disco › carpeta › subcarpeta), cada una tocable, y el botón **Subir una carpeta**.
@@ -297,7 +297,40 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - **Resincronizar** (invitado) o **Resincronizar invitados** (anfitrión): vuelve a medir el reloj y se alinea con lo que suena.
 - **Reconectar** si se corta la conexión, sin volver a bajar lo que ya tenía.
 
-## 13. Ajustes
+## 13. Revisión de seguridad
+
+Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y muestra lo encontrado agrupado, con qué es, dónde está y qué conviene hacer. Nada se toca sin confirmar.
+
+**Motor propio, sin antivirus externo.** Toda la detección la hace la app (no usa Windows Defender ni ningún otro antivirus):
+- **Firmas de virus conocidos:** la huella SHA-256 de cada archivo que no es un audio o una imagen sana se busca en una lista de virus conocidos. La app trae una base (MalwareBazaar de abuse.ch, datos libres CC0, más el archivo de prueba estándar EICAR) y con el botón de la nube baja las nuevas; si las firmas tienen más de 3 días, se actualizan solas al revisar (si hay internet). Solo se baja la lista pública: no se manda nada.
+- **Análisis de programas de Windows (.exe, .dll, .scr…):** lee su estructura por dentro (formato PE): si está empaquetado o cifrado para esconderse (UPX, Themida, VMProtect…), si esconde las funciones que usa, si puede meterse dentro de otros programas, registrar teclas o bajar y ejecutar cosas de internet, y textos típicos de secuestro de archivos o de desactivar la protección. Cada señal suma puntos: desde 5 es **peligroso**, desde 3 **a revisar**. Un programa firmado por su fabricante solo se marca si hace algo grave. Calibrado con ~2400 programas legítimos de Windows y de Archivos de programa: no marcó ninguno como peligroso.
+- **Análisis de scripts (VBS, JS, PowerShell, .bat, HTA):** código ofuscado o cifrado, que se copia a los pendrives y esconde las carpetas (el virus de acceso directo), que baja y ejecuta programas, que arranca solo con Windows, que desactiva la protección o borra las copias de seguridad.
+- **Análisis de apps de Android (APK):** lee los permisos que pide (leer o mandar SMS, controlar el teléfono con Accesibilidad, ser administrador, leer notificaciones…).
+- **No es un antivirus comercial:** reconoce los virus de su lista y los que se delatan por lo que hacen; uno nuevo y bien escondido puede pasar.
+
+**Qué se puede revisar**
+- La **biblioteca** entera.
+- La **carpeta de WhatsApp** (Android, si está habilitada en Audios de WhatsApp): todo lo recibido, no solo audio.
+- Cualquier **carpeta o pendrive** (en Windows también con un toque sobre cada disco extra, E:, F:…).
+
+**Qué encuentra**
+- **Archivos dañados:** audios vacíos (0 bytes), en blanco por dentro (solo ceros), que el sistema no puede leer o **incompletos** (descarga o copia cortada, comparando el tamaño con el bitrate y la duración).
+- **Programas disfrazados de canción:** un `.mp3`/`.wav`/`.jpg`… que por dentro es un programa de Windows (`MZ`), de Linux/Android, una app de Android (APK), un `.jar`, un archivo comprimido o un script (VBScript, `.bat`, PowerShell, HTA). Se reconoce por el contenido, no por la extensión.
+- **Programas o scripts sospechosos:** doble extensión (`tema.mp3.exe`), el truco del carácter invisible que da vuelta el nombre, tipos que casi siempre son virus (`.scr`, `.pif`, `.vbs`, `.hta`…) y programas sueltos (`.exe`, `.bat`, `.apk`…; más graves en la raíz de un pendrive).
+- **Virus de acceso directo:** accesos directos (`.lnk`) que ejecutan cmd, wscript, PowerShell, rundll32, mshta…; **autorun.inf**; y **carpetas escondidas** como archivo de sistema (así esconde tus carpetas este virus).
+- **Virus conocidos** (por su huella), con el nombre del virus.
+- **Programas con comportamiento de virus**, **scripts peligrosos** y **apps de Android peligrosas**, con los motivos (qué hacen).
+- **Formato cambiado** (solo aviso, no es peligroso): un M4A con extensión `.mp3`, por ejemplo.
+
+**Qué se puede hacer**
+- Lo peligroso viene **marcado**; se marca uno por uno o por grupo.
+- **Cuarentena** (Windows): se saca de donde estaba y se guarda en `%LOCALAPPDATA%\TK Music\Cuarentena` con la extensión `.cuarentena` (no se puede abrir con doble clic). Desde el botón de arriba se **restaura** a su lugar o se manda a la **Papelera**.
+- **Papelera** (Windows) / **Eliminar** (Android; en Android 11+ el sistema pide confirmarlo con su propia ventana).
+- **Mostrar carpetas** (Windows): les saca "oculta" y "de sistema" a las carpetas escondidas y a lo que tienen adentro.
+- Cada acción pide **confirmación**, muestra una **ventana de avance** (X de N, porcentaje, archivo actual) y termina con un **resumen** de lo que se hizo y lo que no.
+- La revisión muestra su avance por fases (buscando archivos, revisando huellas y programas por dentro, comprobando que los audios se lean) y se puede **detener**.
+
+## 14. Ajustes
 
 - **Volumen parejo** entre canciones.
 - **Fundido** (0 a 12 s) y **cruce sobre el pulso**.
@@ -305,14 +338,14 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - **Colores según la carátula** en todas las pantallas de lo que suena.
 - **Buscar letras en internet**.
 
-## 14. Alertas y errores
+## 15. Alertas y errores
 
 - Cada error tiene un **código** y un mensaje para el usuario; el detalle técnico va siempre al log.
 - Alertas con ícono y color según gravedad (**advertencia** / **error**).
 - Red de seguridad global para errores no previstos y lectura segura de datos guardados: un dato corrupto se descarta sin romper la app.
 - **Firebase Crashlytics** en Android: informe automático de cierres inesperados.
 
-## 15. Diferencias por plataforma
+## 16. Diferencias por plataforma
 
 | Función | Android | Windows | Linux / macOS |
 |---|:---:|:---:|:---:|
@@ -335,6 +368,7 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 | Controles del sistema | Notificación | Teclas y panel de Windows | — |
 | Sincronizar por **Wi-Fi** | ✅ | ✅ | ✅ |
 | Sincronizar por **Bluetooth** | ✅ | ✅ | — |
+| Revisión de seguridad (motor propio) | ✅ (eliminar) | ✅ (+ cuarentena, mostrar carpetas) | ✅ (sin medir audios) |
 | Crashlytics | ✅ | — | — |
 
 **Limitaciones conocidas**
@@ -345,7 +379,7 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - En **En línea**, la mayoría de las canciones solo se pueden escuchar: el botón de descarga aparece únicamente cuando el artista la liberó.
 - Las carátulas y letras de internet dependen de que la canción exista en esos catálogos; si no, la canción queda sin carátula o sin letra antes que mostrar una equivocada.
 
-## 16. Instalar en Windows: instalador y versión portátil
+## 17. Instalar en Windows: instalador y versión portátil
 
 Hay dos formas de llevar TK Music a otra PC con **Windows 10 u 11 de 64 bits**, y se generan juntas con un solo comando (ver "Cómo se generan").
 
@@ -403,7 +437,7 @@ El resultado queda en **`build\installer\`**, con la versión de `pubspec.yaml` 
 - El `AppId` del `.iss` no se cambia nunca: es lo que hace que una versión nueva actualice a la instalada en vez de instalarse al lado.
 - Probado: el instalador se instaló en silencio, la app abrió desde la carpeta instalada y el desinstalador la quitó. El ZIP se descomprimió en otra carpeta y la app abrió desde ahí.
 
-## 17. Arquitectura (resumen técnico)
+## 18. Arquitectura (resumen técnico)
 
 - **Flutter** con Clean Architecture (dominio, datos, presentación) e inyección de dependencias con `get_it`.
 - **Reproductor:** `just_audio` + `audio_service` en Android; `media_kit` (mpv) en desktop, detrás de la misma interfaz (`AppAudioHandler`). El fundido y el volumen parejo son comunes a los dos (`CrossfadeCoordinator`).

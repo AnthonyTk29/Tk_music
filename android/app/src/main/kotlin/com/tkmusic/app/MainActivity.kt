@@ -43,6 +43,7 @@ import kotlin.math.sqrt
 //    el Mezclador automático.
 //  - tk_music/bluetooth_sync (+ /events): sesión Bluetooth Classic para
 //    "Sincronizar con otro teléfono" (ver BluetoothSyncBridge.kt).
+//  - tk_music/security: revisión de seguridad (ver SecurityBridge.kt).
 //  - tk_music/spectrum_analysis (+ /progress): espectrograma del Ecualizador
 //    calculado con FFT propia (ver SpectrumMath.kt), no con el Visualizer
 //    del sistema.
@@ -62,6 +63,7 @@ class MainActivity : AudioServiceFragmentActivity() {
 
     private var pendingPickResult: MethodChannel.Result? = null
     private val bluetoothSyncBridge by lazy { BluetoothSyncBridge(this) }
+    private val securityBridge by lazy { SecurityBridge(this) }
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
     // Tres hilos separados para el análisis de audio: uno para el volumen
@@ -254,6 +256,10 @@ class MainActivity : AudioServiceFragmentActivity() {
                 }
             }
 
+        // Revisión de seguridad (ver SecurityBridge.kt).
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tk_music/security")
+            .setMethodCallHandler { call, result -> securityBridge.handle(call, result) }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, spectrumChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -325,6 +331,10 @@ class MainActivity : AudioServiceFragmentActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SecurityBridge.DELETE_REQUEST_CODE) {
+            securityBridge.onDeleteResult(resultCode)
+            return
+        }
         if (requestCode != pickDirectoryRequestCode) return
 
         val result = pendingPickResult

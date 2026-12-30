@@ -10,6 +10,7 @@ import 'package:tk_music/presentation/pages/external_storage_screen.dart';
 import 'package:tk_music/presentation/pages/help_screen.dart';
 import 'package:tk_music/presentation/pages/party_sync_screen.dart';
 import 'package:tk_music/presentation/pages/playlists_tab.dart';
+import 'package:tk_music/presentation/pages/security_screen.dart';
 import 'package:tk_music/presentation/pages/whatsapp_import_screen.dart';
 import 'package:tk_music/presentation/widgets/app_header.dart';
 import 'package:tk_music/presentation/widgets/app_logo.dart';
@@ -115,6 +116,13 @@ class AppDrawer extends StatelessWidget {
                     subtitle:
                         const Text('Graves, medios y agudos de lo que suena'),
                     onTap: () => _push(context, const EqualizerScreen()),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.health_and_safety_outlined),
+                    title: const Text('Revisión de seguridad'),
+                    subtitle: const Text(
+                        'Archivos dañados, programas disfrazados y virus'),
+                    onTap: () => _push(context, const SecurityScreen()),
                   ),
                   const Divider(height: 1),
                   ListTile(
