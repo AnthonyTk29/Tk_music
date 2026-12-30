@@ -139,7 +139,34 @@ tasks.configureEach { task ->
     }
 }
 
+// media_kit solo se usa en Windows. Su asset web no hace falta en el APK.
+def dropMediaKitWebAsset = { File root ->
+    if (root != null) delete new File(root, 'packages/media_kit')
+    if (root != null) delete new File(root, 'flutter_assets/packages/media_kit')
+}
+tasks.configureEach { task ->
+    if (task.name in ['mergeReleaseAssets', 'mergeDebugAssets', 'copyFlutterAssetsRelease', 'copyFlutterAssetsDebug']) {
+        task.doLast {
+            if (task.hasProperty('outputDir')) {
+                dropMediaKitWebAsset(task.outputDir.get().asFile)
+            }
+            if (task.hasProperty('destinationDir')) {
+                dropMediaKitWebAsset(task.destinationDir)
+            }
+        }
+    }
+    if (task.name in ['compressReleaseAssets', 'compressDebugAssets', 'packageRelease']) {
+        task.doFirst {
+            dropMediaKitWebAsset(file("$buildDir/intermediates/flutter/release/flutter_assets"))
+            dropMediaKitWebAsset(file("$buildDir/intermediates/flutter/debug/flutter_assets"))
+            dropMediaKitWebAsset(file("$buildDir/intermediates/assets/release/mergeReleaseAssets"))
+            dropMediaKitWebAsset(file("$buildDir/intermediates/assets/debug/mergeDebugAssets"))
+        }
+    }
+}
+
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-crashlytics'
     // Componente NDK: sin esto, Crashlytics solo ve crashes Java/Kotlin —

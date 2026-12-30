@@ -41,7 +41,7 @@ import kotlin.math.abs
 
 /// Burbuja, captura de lo que suena (nunca el micrófono) y reproducción
 /// del audio en vivo. Canal tk_music/floating_live.
-class FloatingLiveBridge(private val activity: Activity) {
+class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
     companion object {
         const val CAPTURE_REQUEST = 4301
         const val OVERLAY_REQUEST = 4302
@@ -70,10 +70,27 @@ class FloatingLiveBridge(private val activity: Activity) {
         get() = BubbleOverlayStore.bubbleParams
         set(value) { BubbleOverlayStore.bubbleParams = value }
 
+    private val attachToken: Int
+
     init {
-        BubbleOverlayStore.onHideRequested = {
-            emit("hide")
+        val app = activity.applicationContext
+        BubbleOverlayStore.openApp = {
+            val intent = Intent(app, MainActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            app.startActivity(intent)
         }
+        BubbleOverlayStore.hideAndDisable = {
+            BubbleOverlayStore.hideAll(app)
+            BubbleForegroundService.stop(app)
+            app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("flutter.settings.floatingMode", false)
+                .apply()
+        }
+        BubbleOverlayStore.onHideRequested = {
+            BubbleOverlayStore.dispatcher.dispatch("hide")
+        }
+        attachToken = BubbleOverlayStore.dispatcher.attach(this)
     }
 
     fun setEventSink(sink: EventChannel.EventSink?) {
@@ -300,34 +317,20 @@ class FloatingLiveBridge(private val activity: Activity) {
         activity.startActivityForResult(intent, OVERLAY_REQUEST)
     }
 
-    private fun emit(type: String, payload: Map<String, Any?> = emptyMap()) {
+    override fun emit(type: String, payload: Map<String, Any?>) {
         main.post {
+            if (!BubbleOverlayStore.dispatcher.isActive(this, attachToken)) return@post
             val sink = eventSink
             if (sink != null) {
                 sink.success(payload + ("type" to type))
                 return@post
             }
-            // Flutter ya no está: la burbuja no inventa un estado. Un toque
-            // reabre TK Music; ocultarla apaga el modo guardado.
+            // El bridge está activo pero Flutter todavía no escucha.
             when (type) {
-                "tap", "connect" -> openApp()
-                "dismiss", "hide" -> {
-                    hideOverlay()
-                    BubbleForegroundService.stop(activity.applicationContext)
-                    activity.applicationContext
-                        .getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean("flutter.settings.floatingMode", false)
-                        .apply()
-                }
+                "tap", "connect" -> BubbleOverlayStore.openApp?.invoke()
+                "dismiss", "hide" -> BubbleOverlayStore.hideAndDisable?.invoke()
             }
         }
-    }
-
-    private fun openApp() {
-        val intent = Intent(activity.applicationContext, MainActivity::class.java)
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        activity.applicationContext.startActivity(intent)
     }
 
     private fun requestNotificationPermission() {
@@ -367,48 +370,55 @@ class FloatingLiveBridge(private val activity: Activity) {
             params.gravity = Gravity.TOP or Gravity.START
             params.x = host.resources.displayMetrics.widthPixels - size - 24
             params.y = host.resources.displayMetrics.heightPixels / 3
-            var downX = 0f
-            var downY = 0f
-            var startX = 0
-            var startY = 0
-            var moved = false
-            view.setOnTouchListener { _, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX
-                        downY = event.rawY
-                        startX = params.x
-                        startY = params.y
-                        moved = false
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downX).toInt()
-                        val dy = (event.rawY - downY).toInt()
-                        if (abs(dx) + abs(dy) > 12) moved = true
-                        params.x = startX + dx
-                        params.y = startY + dy
-                        wm.updateViewLayout(view, params)
-                        if (moved) showCloseTarget()
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        hideCloseTarget()
-                        if (!moved) {
-                            emit("tap")
-                        } else if (nearClose(params)) {
-                            emit("dismiss")
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
             wm.addView(view, params)
             bubble = view
             bubbleParams = params
         }
+        // La vista puede haber sobrevivido a la Activity anterior. El toque
+        // se vuelve a enlazar al despachador, sin crear otra burbuja.
+        bubble?.let { bindBubbleTouches(it, wm) }
         (bubble as? OrbitalBubbleView)?.bind(transmitting, count)
+    }
+
+    private fun bindBubbleTouches(view: View, wm: WindowManager) {
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        view.setOnTouchListener { _, event ->
+            val params = bubbleParams ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (abs(dx) + abs(dy) > 12) moved = true
+                    params.x = startX + dx
+                    params.y = startY + dy
+                    wm.updateViewLayout(view, params)
+                    if (moved) showCloseTarget()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    hideCloseTarget()
+                    if (!moved) {
+                        BubbleOverlayStore.dispatcher.dispatch("tap")
+                    } else if (nearClose(params)) {
+                        BubbleOverlayStore.dispatcher.dispatch("dismiss")
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun showPanel(call: MethodCall) {
@@ -425,11 +435,15 @@ class FloatingLiveBridge(private val activity: Activity) {
         val devices = call.argument<List<Map<String, Any?>>>("devices") ?: emptyList()
         val column = LivePanelView(
             host,
-            onToggle = { id, enabled -> emit("toggle", mapOf("id" to id, "enabled" to enabled)) },
-            onVolume = { id, volume -> emit("volume", mapOf("id" to id, "volume" to volume)) },
-            onTransmit = { emit("transmit") },
-            onClose = { emit("closePanel") },
-            onConnect = { emit("connect") },
+            onToggle = { id, enabled ->
+                BubbleOverlayStore.dispatcher.dispatch("toggle", mapOf("id" to id, "enabled" to enabled))
+            },
+            onVolume = { id, volume ->
+                BubbleOverlayStore.dispatcher.dispatch("volume", mapOf("id" to id, "volume" to volume))
+            },
+            onTransmit = { BubbleOverlayStore.dispatcher.dispatch("transmit") },
+            onClose = { BubbleOverlayStore.dispatcher.dispatch("closePanel") },
+            onConnect = { BubbleOverlayStore.dispatcher.dispatch("connect") },
         )
         column.bind(transmitting, count, source, status, devices, canTransmit, showConnect)
         val width = (host.resources.displayMetrics.widthPixels * 0.86f).toInt()
@@ -508,6 +522,8 @@ class FloatingLiveBridge(private val activity: Activity) {
         stopCapture()
         stopPlayer()
         eventSink = null
+        val wasActive = BubbleOverlayStore.dispatcher.detach(this, attachToken)
+        if (!wasActive) return
         if (bubble != null) {
             (bubble as? OrbitalBubbleView)?.bind(false, 0)
             hidePanel()

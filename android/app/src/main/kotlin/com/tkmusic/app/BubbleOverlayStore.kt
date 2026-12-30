@@ -11,6 +11,12 @@ object BubbleOverlayStore {
     var closeTarget: View? = null
     var bubbleParams: WindowManager.LayoutParams? = null
     var onHideRequested: (() -> Unit)? = null
+    var openApp: (() -> Unit)? = null
+    var hideAndDisable: (() -> Unit)? = null
+    val dispatcher = BubbleActionDispatcher(
+        openApp = { openApp?.invoke() },
+        hideAndDisable = { hideAndDisable?.invoke() },
+    )
 
     fun hideAll(context: Context) {
         val wm = context.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
