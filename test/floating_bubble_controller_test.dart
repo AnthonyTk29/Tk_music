@@ -7,7 +7,55 @@ import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/live/floating_bubble_controller.dart';
 import 'package:tk_music/services/live/live_audio_io.dart';
 import 'package:tk_music/domain/live/live_device.dart';
+import 'package:tk_music/services/broadcast/broadcast_session.dart';
+import 'package:tk_music/services/bluetooth_sync_bridge.dart';
 import 'package:tk_music/services/live/live_stream_session.dart';
+import 'package:tk_music/services/sync_transport.dart';
+
+class _IdleTransport implements SyncTransport {
+  final _events = StreamController<BluetoothSyncEvent>.broadcast();
+
+  @override
+  String get label => 'Wi-Fi';
+
+  @override
+  int get maxGuests => 4;
+
+  @override
+  Stream<BluetoothSyncEvent> get events => _events.stream;
+
+  @override
+  Future<void> startHosting() async {}
+
+  @override
+  Future<void> connectToDevice(String address) async {}
+
+  @override
+  Future<void> sendControl(Map<String, dynamic> message) async {}
+
+  @override
+  Future<void> sendControlTo(String address, Map<String, dynamic> message) async {}
+
+  @override
+  Future<void> sendSongFileTo({
+    required String address,
+    required String path,
+    required String title,
+    String? artist,
+    int? durationMs,
+    required String transferId,
+    Map<String, dynamic>? extra,
+  }) async {}
+
+  @override
+  Future<void> cancelTransfer(String address) async {}
+
+  @override
+  Future<void> disconnect() async {}
+
+  @override
+  Future<void> sendLiveTo(String address, List<int> packet) async {}
+}
 
 class _FakeLiveSession extends BubbleLiveSession {
   @override
@@ -165,6 +213,24 @@ void main() {
     expect(FloatingModeSettings.instance.enabled, isFalse);
     expect(overlay.hides, greaterThan(0));
     expect(overlay.last, isNull);
+  });
+
+  test('apagar la burbuja cierra la sesión guardada en segundo plano', () async {
+    overlay.permissionState = OverlayPermission.granted;
+    await controller.setEnabled(true);
+    final session = BroadcastSession(
+      transport: _IdleTransport(),
+      localName: 'Sala',
+    );
+    await session.startHost();
+    session.hold();
+    controller.attachLive(null);
+
+    await controller.setEnabled(false);
+
+    expect(session.isActive, isFalse);
+    expect(BroadcastSession.held, isNull);
+    expect(BroadcastSession.active, isNull);
   });
 
   test('arrastrar a la X oculta la burbuja y apaga el modo', () async {

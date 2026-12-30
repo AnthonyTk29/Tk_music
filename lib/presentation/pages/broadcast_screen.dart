@@ -41,8 +41,11 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
   @override
   void initState() {
     super.initState();
-    final held = BroadcastSession.held;
-    if (held != null && held.isActive) _session = held;
+    final current = BroadcastSession.active ?? BroadcastSession.held;
+    if (current != null && current.isActive) {
+      _session = current;
+      current.addListener(_onSession);
+    }
     unawaited(_loadName());
   }
 
@@ -51,9 +54,16 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
     if (mounted && name != null) setState(() => _deviceName = name);
   }
 
+  void _onSession() {
+    final session = _session;
+    if (session == null || session.isActive || !mounted) return;
+    setState(() => _session = null);
+  }
+
   @override
   void dispose() {
     final session = _session;
+    session?.removeListener(_onSession);
     if (session != null &&
         FloatingModeSettings.instance.enabled &&
         session.isActive) {
@@ -90,8 +100,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       ),
     );
     if (close != true) return false;
-    await LinkActivity.stopSync?.call();
-    LinkActivity.syncActive = false;
+    await LinkActivity.closeSync();
     return true;
   }
 
@@ -121,6 +130,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       return;
     }
     _attachLive(session);
+    session.addListener(_onSession);
     if (mounted) setState(() => _session = session);
   }
 
@@ -150,6 +160,7 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
       return;
     }
     _attachLive(session);
+    session.addListener(_onSession);
     if (mounted) setState(() => _session = session);
   }
 

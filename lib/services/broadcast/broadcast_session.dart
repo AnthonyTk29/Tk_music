@@ -19,6 +19,9 @@ class BroadcastSession extends LiveLink {
   /// Sesión que sigue viva al salir de la pantalla con la burbuja activa.
   static BroadcastSession? held;
 
+  /// Sesión abierta ahora, aunque su pantalla siga visible.
+  static BroadcastSession? active;
+
   final SyncTransport _bridge;
   final String localName;
 
@@ -101,6 +104,7 @@ class BroadcastSession extends LiveLink {
     if (bridge is WifiSyncService) wifiPort = bridge.hostingPort;
     hostingReady = true;
     _open = true;
+    active = this;
     statusMessage = 'Enlace abierto. Los demás pueden unirse.';
     notifyListeners();
   }
@@ -111,6 +115,7 @@ class BroadcastSession extends LiveLink {
     _hostName = hostName;
     statusMessage = 'Conectando...';
     notifyListeners();
+    active = this;
     _listen();
     await _bridge.connectToDevice(address);
   }
@@ -138,6 +143,7 @@ class BroadcastSession extends LiveLink {
     hostingReady = false;
     statusMessage = null;
     if (identical(held, this)) held = null;
+    if (identical(active, this)) active = null;
     notifyListeners();
   }
 
@@ -159,6 +165,7 @@ class BroadcastSession extends LiveLink {
           _hostAddress = address;
           _hostName ??= deviceName;
           _open = true;
+          active = this;
           statusMessage = 'Enlazado con ${_hostName ?? deviceName}';
           notifyListeners();
           await _bridge.sendControl({
@@ -206,6 +213,7 @@ class BroadcastSession extends LiveLink {
           ? 'Ese anfitrión es de Sincronizar, no de Transmitir sonido.'
           : 'Ese anfitrión es de otro módulo.';
       notifyListeners();
+      await stop();
       return;
     }
     if (type == 'live_hello' && _host) {

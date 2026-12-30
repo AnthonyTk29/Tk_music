@@ -195,6 +195,9 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
 
   Widget _buildStep() {
     LinkActivity.syncActive = _engine.status != PartySyncStatus.idle;
+    if (LinkActivity.syncActive) {
+      LinkActivity.stopSync = () => _engine.stop();
+    }
     if (_engine.status != PartySyncStatus.idle) {
       return _SessionView(
         engine: _engine,
@@ -355,7 +358,7 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   }
 
   Future<bool> _closeBroadcastIfNeeded() async {
-    final other = BroadcastSession.held;
+    final other = BroadcastSession.active;
     if (other == null || !other.isActive) return true;
     final conflict = const LinkConflict(
       active: LinkModule.broadcast,
@@ -387,9 +390,6 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
     if (_selectedSongs.isEmpty) return;
     if (!await _closeBroadcastIfNeeded()) return;
     setState(() => _prepareEngine(host: true));
-    LinkActivity.stopSync = () async {
-      await _engine.stop();
-    };
     // Sin lista de invitados esperados (Wi-Fi, o Bluetooth con los que se
     // unen escaneando el QR): el anfitrión arranca cuando quiere y los que
     // llegan después se suman solos.

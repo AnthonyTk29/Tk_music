@@ -64,6 +64,7 @@ class FloatingBubbleController extends ChangeNotifier
         bubble.setMode(false);
         await _settings.setEnabled(false);
         await _overlay.hide();
+        await _closeHeldBroadcast();
         notifyListeners();
         return;
       }
@@ -86,6 +87,15 @@ class FloatingBubbleController extends ChangeNotifier
     }
   }
 
+  /// Si la sesión quedó en segundo plano, apagar la burbuja la cierra.
+  /// Con la pantalla abierta, la sesión sigue y se controla desde ahí.
+  Future<void> _closeHeldBroadcast() async {
+    final held = BroadcastSession.held;
+    if (held == null) return;
+    attachLive(null);
+    await held.stop();
+  }
+
   Future<void> refresh() => _refreshOverlay();
 
   Future<void> dismissByDrag() async {
@@ -95,6 +105,7 @@ class FloatingBubbleController extends ChangeNotifier
     permissionMessage = null;
     await _settings.setEnabled(false);
     await _overlay.hide();
+    await _closeHeldBroadcast();
     notifyListeners();
   }
 

@@ -8,6 +8,7 @@ import 'package:tk_music/domain/live/live_audio_format.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
 import 'package:tk_music/services/broadcast/broadcast_session.dart';
 import 'package:tk_music/services/broadcast/broadcast_settings.dart';
+import 'package:tk_music/services/broadcast/link_conflict.dart';
 import 'package:tk_music/services/live/live_audio_io.dart';
 import 'package:tk_music/services/live/live_stream_session.dart';
 import 'package:tk_music/services/sync_invite.dart';
@@ -150,6 +151,8 @@ void main() {
       expect(host.connectedGuestCount, 1);
       expect(guest.isActive, isTrue);
       expect(guest.statusMessage, contains('Enlazado'));
+      expect(BroadcastSession.active, same(guest));
+      expect(BroadcastSession.held, isNull);
     });
   }
 
@@ -240,6 +243,16 @@ void main() {
     expect(BroadcastInvite.parse(live.encode())?.port, 47820);
   });
 
+  test('cerrar Sincronizar detiene la sesión de cualquier rol', () async {
+    var stopped = 0;
+    LinkActivity.syncActive = true;
+    LinkActivity.stopSync = () async => stopped++;
+    await LinkActivity.closeSync();
+    expect(stopped, 1);
+    expect(LinkActivity.syncActive, isFalse);
+    expect(LinkActivity.stopSync, isNull);
+  });
+
   test('recuerda el último transporte de Transmitir sonido', () async {
     SharedPreferences.setMockInitialValues({});
     await BroadcastSettings.instance.load();
@@ -259,5 +272,21 @@ void main() {
     hostTransport._events.add(MessageEvent({'type': 'hello', 'have': []}, 'ajeno'));
     await _settle();
     expect(host.statusMessage, contains('Sincronizar'));
+  });
+
+  test('un invitado que recibe wrong_module se desconecta', () async {
+    final net = _Net('Wi-Fi');
+    net.endpoint(hosting: true);
+    final guestTransport = net.endpoint(hosting: false);
+    final guest = BroadcastSession(transport: guestTransport, localName: 'Invitado');
+    addTearDown(guest.stop);
+    await guest.join('guest-1', hostName: 'Sala');
+    await _settle();
+    guestTransport._events.add(
+      MessageEvent({'type': 'wrong_module', 'module': 'sync'}, 'host'),
+    );
+    await _settle();
+    expect(guest.isActive, isFalse);
+    expect(BroadcastSession.active, isNull);
   });
 }

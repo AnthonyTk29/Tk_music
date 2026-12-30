@@ -323,6 +323,9 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
             val sink = eventSink
             if (sink != null) {
                 sink.success(payload + ("type" to type))
+                // Con YouTube delante, Flutter recibe el toque pero la
+                // actividad sigue atrás. Conectar dispositivos la trae.
+                if (type == "connect") BubbleOverlayStore.openApp?.invoke()
                 return@post
             }
             // El bridge está activo pero Flutter todavía no escucha.

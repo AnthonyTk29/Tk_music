@@ -7,6 +7,12 @@ enum LinkModule { sync, broadcast }
 class LinkActivity {
   static bool syncActive = false;
   static Future<void> Function()? stopSync;
+
+  static Future<void> closeSync() async {
+    await stopSync?.call();
+    syncActive = false;
+    stopSync = null;
+  }
 }
 
 class LinkConflict {
