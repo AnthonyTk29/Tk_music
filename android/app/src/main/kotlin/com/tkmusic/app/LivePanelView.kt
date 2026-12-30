@@ -166,7 +166,7 @@ class LivePanelView(
         })
         labels.addView(TextView(context).apply {
             text = when {
-                !live -> "Actualizá TK Music en ese equipo"
+                !live -> "Actualiza TK Music en ese equipo"
                 enabled -> "Conectado"
                 else -> "Conectado · apagado para esta transmisión"
             }

@@ -43,7 +43,11 @@ class FloatingLivePlugin {
               sink_.reset();
               return nullptr;
             }));
-    bubble_.SetActionHandler([this](const std::string& type, const EncodableMap& payload) {
+    bubble_.SetActionHandler([this](const std::string& type, const std::string& id, bool enabled, int volume) {
+      EncodableMap payload;
+      if (!id.empty()) payload[EncodableValue("id")] = EncodableValue(id);
+      if (type == "toggle") payload[EncodableValue("enabled")] = EncodableValue(enabled);
+      if (type == "volume") payload[EncodableValue("volume")] = EncodableValue(volume);
       EmitAction(type, payload);
     });
   }
@@ -124,7 +128,7 @@ class FloatingLivePlugin {
     } else if (method == "overlayPermission") {
       result->Success(EncodableValue("granted"));
     } else if (method == "overlayShow") {
-      if (args) bubble_.Show(*args);
+      if (args) bubble_.Show(SnapshotFrom(*args));
       result->Success();
     } else if (method == "overlayHide") {
       bubble_.Hide();
@@ -132,6 +136,63 @@ class FloatingLivePlugin {
     } else {
       result->NotImplemented();
     }
+  }
+
+  static BubbleSnapshot SnapshotFrom(const EncodableMap& map) {
+    BubbleSnapshot snapshot;
+    auto flag = [&](const char* key, bool fallback) {
+      auto it = map.find(EncodableValue(key));
+      if (it == map.end()) return fallback;
+      if (const auto* value = std::get_if<bool>(&it->second)) return *value;
+      return fallback;
+    };
+    snapshot.transmitting = flag("transmitting", false);
+    snapshot.panel_open = flag("panelOpen", false);
+    snapshot.can_transmit = flag("canTransmit", false);
+    auto it = map.find(EncodableValue("receivingCount"));
+    if (it != map.end()) {
+      if (const auto* value = std::get_if<int32_t>(&it->second)) snapshot.receiving_count = *value;
+    }
+    auto text = [&](const char* key) {
+      auto found = map.find(EncodableValue(key));
+      if (found == map.end()) return std::string();
+      if (const auto* value = std::get_if<std::string>(&found->second)) return *value;
+      return std::string();
+    };
+    const std::string source = text("sourceLabel");
+    if (!source.empty()) snapshot.source_label = source;
+    snapshot.status = text("status");
+    auto devices = map.find(EncodableValue("devices"));
+    if (devices != map.end()) {
+      if (const auto* list = std::get_if<flutter::EncodableList>(&devices->second)) {
+        for (const auto& item : *list) {
+          const auto* row = std::get_if<EncodableMap>(&item);
+          if (!row) continue;
+          BubbleDevice device;
+          auto field = [&](const char* key) {
+            auto found = row->find(EncodableValue(key));
+            return found == row->end() ? nullptr : &found->second;
+          };
+          if (const auto* value = field("id")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.id = *text_value;
+          }
+          if (const auto* value = field("name")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.name = *text_value;
+          }
+          if (const auto* value = field("enabled")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.enabled = *flag_value;
+          }
+          if (const auto* value = field("volume")) {
+            if (const auto* number = std::get_if<int32_t>(value)) device.volume = *number;
+          }
+          if (const auto* value = field("supportsLive")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.supports_live = *flag_value;
+          }
+          snapshot.devices.push_back(std::move(device));
+        }
+      }
+    }
+    return snapshot;
   }
 
   void EmitAction(const std::string& type, const EncodableMap& payload) {

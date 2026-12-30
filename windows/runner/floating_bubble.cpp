@@ -2,8 +2,10 @@
 
 #include <windows.h>
 #include <windowsx.h>
+#include <gdiplus.h>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -11,10 +13,10 @@ namespace {
 
 constexpr wchar_t kBubbleClass[] = L"TkMusicFloatingBubble";
 constexpr wchar_t kPanelClass[] = L"TkMusicFloatingPanel";
-constexpr int kBubbleSize = 72;
 constexpr UINT kMenuOpen = 1;
 constexpr UINT kMenuStop = 2;
 constexpr UINT kMenuHide = 3;
+constexpr UINT_PTR kSpinTimer = 7;
 
 struct DeviceRow {
   std::string id;
@@ -32,12 +34,33 @@ bool g_panel_open = false;
 int g_count = 0;
 std::wstring g_source = L"Sonido de la PC";
 std::wstring g_status;
-bool g_can_transmit = false;
 std::vector<DeviceRow> g_devices;
 POINT g_drag_start{};
 POINT g_window_start{};
 bool g_dragging = false;
 bool g_moved = false;
+float g_angle = 0;
+ULONG_PTR g_gdiplus = 0;
+int g_dpi = 96;
+
+int Scale(int value) { return MulDiv(value, g_dpi, 96); }
+
+int ReadDpi(HWND hwnd) {
+  using Fn = UINT(WINAPI*)(HWND);
+  static Fn get_dpi = reinterpret_cast<Fn>(
+      GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+  if (get_dpi && hwnd) return static_cast<int>(get_dpi(hwnd));
+  HDC dc = GetDC(nullptr);
+  const int dpi = GetDeviceCaps(dc, LOGPIXELSX);
+  ReleaseDC(nullptr, dc);
+  return dpi > 0 ? dpi : 96;
+}
+
+bool AnimationsEnabled() {
+  BOOL enabled = TRUE;
+  SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &enabled, 0);
+  return enabled == TRUE;
+}
 
 std::wstring Utf8ToWide(const std::string& text) {
   if (text.empty()) return L"";
@@ -48,239 +71,311 @@ std::wstring Utf8ToWide(const std::string& text) {
   return out;
 }
 
-std::string WideToUtf8(const std::wstring& wide) {
-  if (wide.empty()) return "";
-  const int size = WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, nullptr, 0, nullptr, nullptr);
-  if (size <= 1) return "";
-  std::string out(static_cast<size_t>(size - 1), '\0');
-  WideCharToMultiByte(CP_UTF8, 0, wide.c_str(), -1, out.data(), size, nullptr, nullptr);
-  return out;
+void Emit(const std::string& type, const std::string& id = "", bool enabled = false, int volume = 0) {
+  if (g_action) g_action(type, id, enabled, volume);
 }
 
-void Emit(const std::string& type, flutter::EncodableMap payload = {}) {
-  if (g_action) g_action(type, payload);
-}
-
-const flutter::EncodableValue* Find(const flutter::EncodableMap& map, const char* key) {
-  auto it = map.find(flutter::EncodableValue(key));
-  return it == map.end() ? nullptr : &it->second;
-}
-
-void ReadSnapshot(const flutter::EncodableMap& snapshot) {
-  if (const auto* v = Find(snapshot, "transmitting")) {
-    if (const auto* b = std::get_if<bool>(v)) g_transmitting = *b;
-  }
-  if (const auto* v = Find(snapshot, "panelOpen")) {
-    if (const auto* b = std::get_if<bool>(v)) g_panel_open = *b;
-  }
-  if (const auto* v = Find(snapshot, "receivingCount")) {
-    if (const auto* n = std::get_if<int32_t>(v)) g_count = *n;
-  }
-  if (const auto* v = Find(snapshot, "sourceLabel")) {
-    if (const auto* s = std::get_if<std::string>(v)) g_source = Utf8ToWide(*s);
-  }
-  if (const auto* v = Find(snapshot, "status")) {
-    if (const auto* s = std::get_if<std::string>(v)) g_status = Utf8ToWide(*s);
-  }
-  if (const auto* v = Find(snapshot, "canTransmit")) {
-    if (const auto* b = std::get_if<bool>(v)) g_can_transmit = *b;
-  }
+void ReadSnapshot(const BubbleSnapshot& snapshot) {
+  g_transmitting = snapshot.transmitting;
+  g_panel_open = snapshot.panel_open;
+  g_count = snapshot.receiving_count;
+  g_source = Utf8ToWide(snapshot.source_label.empty() ? "Sonido de la PC" : snapshot.source_label);
+  g_status = Utf8ToWide(snapshot.status);
   g_devices.clear();
-  if (const auto* v = Find(snapshot, "devices")) {
-    if (const auto* list = std::get_if<flutter::EncodableList>(v)) {
-      for (const auto& item : *list) {
-        const auto* map = std::get_if<flutter::EncodableMap>(&item);
-        if (!map) continue;
-        DeviceRow row;
-        if (const auto* id = Find(*map, "id")) {
-          if (const auto* s = std::get_if<std::string>(id)) row.id = *s;
-        }
-        if (const auto* name = Find(*map, "name")) {
-          if (const auto* s = std::get_if<std::string>(name)) row.name = Utf8ToWide(*s);
-        }
-        if (const auto* enabled = Find(*map, "enabled")) {
-          if (const auto* b = std::get_if<bool>(enabled)) row.enabled = *b;
-        }
-        if (const auto* volume = Find(*map, "volume")) {
-          if (const auto* n = std::get_if<int32_t>(volume)) row.volume = *n;
-        }
-        if (const auto* live = Find(*map, "supportsLive")) {
-          if (const auto* b = std::get_if<bool>(live)) row.supports_live = *b;
-        }
-        g_devices.push_back(std::move(row));
+  for (const auto& device : snapshot.devices) {
+    DeviceRow row;
+    row.id = device.id;
+    row.name = Utf8ToWide(device.name);
+    row.enabled = device.enabled;
+    row.volume = device.volume;
+    row.supports_live = device.supports_live;
+    g_devices.push_back(std::move(row));
+  }
+}
+
+void EnsureGdiplus() {
+  if (g_gdiplus != 0) return;
+  Gdiplus::GdiplusStartupInput input;
+  Gdiplus::GdiplusStartup(&g_gdiplus, &input, nullptr);
+}
+
+void Present(HWND hwnd, int width, int height, void (*draw)(Gdiplus::Graphics&, int, int)) {
+  BITMAPINFO info{};
+  info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  info.bmiHeader.biWidth = width;
+  info.bmiHeader.biHeight = -height;
+  info.bmiHeader.biPlanes = 1;
+  info.bmiHeader.biBitCount = 32;
+  info.bmiHeader.biCompression = BI_RGB;
+  void* bits = nullptr;
+  HDC screen = GetDC(nullptr);
+  HDC memory = CreateCompatibleDC(screen);
+  HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+  HGDIOBJ old = SelectObject(memory, bitmap);
+  {
+    Gdiplus::Bitmap surface(width, height, width * 4, PixelFormat32bppPARGB, static_cast<BYTE*>(bits));
+    Gdiplus::Graphics graphics(&surface);
+    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+    graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
+    graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
+    draw(graphics, width, height);
+  }
+  POINT source{0, 0};
+  SIZE size{width, height};
+  BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
+  RECT window;
+  GetWindowRect(hwnd, &window);
+  POINT dest{window.left, window.top};
+  UpdateLayeredWindow(hwnd, screen, &dest, &size, memory, &source, 0, &blend, ULW_ALPHA);
+  SelectObject(memory, old);
+  DeleteObject(bitmap);
+  DeleteDC(memory);
+  ReleaseDC(nullptr, screen);
+}
+
+const wchar_t* UiFont() {
+  static wchar_t chosen[32] = L"Segoe UI";
+  static bool ready = false;
+  if (!ready) {
+    const wchar_t* candidates[] = {L"Segoe UI", L"Liberation Sans", L"DejaVu Sans", L"Tahoma"};
+    for (const wchar_t* name : candidates) {
+      Gdiplus::FontFamily family(name);
+      if (family.GetLastStatus() == Gdiplus::Ok) {
+        wcscpy_s(chosen, name);
+        break;
       }
     }
+    ready = true;
   }
+  return chosen;
 }
 
-void PaintBubble(HWND hwnd) {
-  PAINTSTRUCT ps;
-  HDC hdc = BeginPaint(hwnd, &ps);
-  RECT rect;
-  GetClientRect(hwnd, &rect);
-  HBRUSH clear = CreateSolidBrush(RGB(1, 1, 1));
-  FillRect(hdc, &rect, clear);
-  DeleteObject(clear);
+void DrawHeadphones(Gdiplus::Graphics& graphics, float cx, float cy, float radius) {
+  Gdiplus::Pen pen(Gdiplus::Color(255, 255, 255, 255), radius * 0.08f);
+  pen.SetStartCap(Gdiplus::LineCapRound);
+  pen.SetEndCap(Gdiplus::LineCapRound);
+  Gdiplus::RectF band(cx - radius * 0.42f, cy - radius * 0.38f, radius * 0.84f, radius * 0.62f);
+  graphics.DrawArc(&pen, band, 200, 140);
+  Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
+  const float cup_w = radius * 0.16f;
+  const float cup_h = radius * 0.32f;
+  graphics.FillRectangle(&white, cx - radius * 0.48f, cy - cup_h * 0.15f, cup_w, cup_h);
+  graphics.FillRectangle(&white, cx + radius * 0.32f, cy - cup_h * 0.15f, cup_w, cup_h);
+}
 
-  const int cx = (rect.right - rect.left) / 2;
-  const int cy = (rect.bottom - rect.top) / 2;
+void DrawBubble(Gdiplus::Graphics& graphics, int width, int height) {
+  const float cx = width / 2.0f;
+  const float cy = height / 2.0f;
+  const float radius = (std::min)(width, height) / 2.0f;
+  const float bubble_radius = radius - Scale(14);
   if (g_transmitting) {
-    HPEN ring = CreatePen(PS_SOLID, 3, RGB(63, 211, 255));
-    HGDIOBJ old = SelectObject(hdc, ring);
-    SelectObject(hdc, GetStockObject(NULL_BRUSH));
-    Ellipse(hdc, 4, 4, rect.right - 4, rect.bottom - 4);
-    SelectObject(hdc, old);
-    DeleteObject(ring);
+    Gdiplus::Pen ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(Scale(2)));
+    ring.SetDashStyle(Gdiplus::DashStyleDash);
+    graphics.DrawEllipse(&ring, Scale(4) * 1.0f, Scale(4) * 1.0f,
+                         width - Scale(8) * 1.0f, height - Scale(8) * 1.0f);
+    Gdiplus::SolidBrush dot(Gdiplus::Color(255, 126, 231, 255));
+    const float orbit = radius - Scale(4);
+    for (int i = 0; i < 3; i++) {
+      const float radians = (g_angle + i * 120.0f) * 3.14159265f / 180.0f;
+      const float x = cx + std::cos(radians) * orbit;
+      const float y = cy + std::sin(radians) * orbit;
+      const float d = Scale(4) * 1.0f;
+      graphics.FillEllipse(&dot, x - d, y - d, d * 2, d * 2);
+    }
   }
-  HBRUSH fill = CreateSolidBrush(RGB(47, 127, 255));
-  HGDIOBJ old_brush = SelectObject(hdc, fill);
-  HPEN pen = CreatePen(PS_SOLID, 1, RGB(47, 127, 255));
-  HGDIOBJ old_pen = SelectObject(hdc, pen);
-  Ellipse(hdc, 14, 14, rect.right - 14, rect.bottom - 14);
-  SelectObject(hdc, old_brush);
-  SelectObject(hdc, old_pen);
-  DeleteObject(fill);
-  DeleteObject(pen);
-
-  // Auriculares, dibujados a mano para no depender de una fuente de íconos.
-  HPEN white = CreatePen(PS_SOLID, 3, RGB(255, 255, 255));
-  HGDIOBJ old_white = SelectObject(hdc, white);
-  SelectObject(hdc, GetStockObject(NULL_BRUSH));
-  Arc(hdc, cx - 12, cy - 12, cx + 12, cy + 10, cx + 12, cy, cx - 12, cy);
-  MoveToEx(hdc, cx - 12, cy, nullptr);
-  LineTo(hdc, cx - 12, cy + 8);
-  MoveToEx(hdc, cx + 12, cy, nullptr);
-  LineTo(hdc, cx + 12, cy + 8);
-  SelectObject(hdc, old_white);
-  DeleteObject(white);
-
+  Gdiplus::SolidBrush fill(Gdiplus::Color(255, 47, 127, 255));
+  graphics.FillEllipse(&fill, cx - bubble_radius, cy - bubble_radius, bubble_radius * 2, bubble_radius * 2);
+  DrawHeadphones(graphics, cx, cy, bubble_radius);
   if (g_transmitting && g_count > 0) {
-    HBRUSH badge = CreateSolidBrush(RGB(255, 255, 255));
-    HGDIOBJ old_badge = SelectObject(hdc, badge);
-    Ellipse(hdc, rect.right - 26, 4, rect.right - 4, 26);
-    SelectObject(hdc, old_badge);
-    DeleteObject(badge);
-    SetBkMode(hdc, TRANSPARENT);
-    SetTextColor(hdc, RGB(16, 70, 214));
+    const float bx = cx + bubble_radius * 0.72f;
+    const float by = cy - bubble_radius * 0.72f;
+    const float badge = Scale(10) * 1.0f;
+    Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
+    graphics.FillEllipse(&white, bx - badge, by - badge, badge * 2, badge * 2);
+    Gdiplus::FontFamily family(UiFont());
+    Gdiplus::Font font(&family, Scale(11) * 1.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+    Gdiplus::SolidBrush ink(Gdiplus::Color(255, 16, 70, 214));
     wchar_t text[8];
     swprintf_s(text, L"%d", g_count);
-    RECT badge_rect{rect.right - 26, 4, rect.right - 4, 26};
-    DrawTextW(hdc, text, -1, &badge_rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    Gdiplus::StringFormat format;
+    format.SetAlignment(Gdiplus::StringAlignmentCenter);
+    format.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    graphics.DrawString(text, -1, &font, Gdiplus::RectF(bx - badge, by - badge, badge * 2, badge * 2),
+                        &format, &ink);
   }
-  EndPaint(hwnd, &ps);
 }
 
-void PaintPanel(HWND hwnd) {
-  PAINTSTRUCT ps;
-  HDC hdc = BeginPaint(hwnd, &ps);
-  RECT rect;
-  GetClientRect(hwnd, &rect);
-  HBRUSH bg = CreateSolidBrush(RGB(18, 26, 44));
-  FillRect(hdc, &rect, bg);
-  DeleteObject(bg);
-  SetBkMode(hdc, TRANSPARENT);
-  SetTextColor(hdc, RGB(255, 255, 255));
-  RECT title{16, 12, rect.right - 40, 36};
-  DrawTextW(hdc, L"Transmitir sonido", -1, &title, DT_LEFT | DT_SINGLELINE);
-  SetTextColor(hdc, RGB(180, 190, 210));
-  RECT source{16, 36, rect.right - 16, 56};
-  DrawTextW(hdc, g_source.c_str(), -1, &source, DT_LEFT | DT_SINGLELINE);
+void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float h, float r) {
+  path.AddArc(x, y, r * 2, r * 2, 180, 90);
+  path.AddArc(x + w - r * 2, y, r * 2, r * 2, 270, 90);
+  path.AddArc(x + w - r * 2, y + h - r * 2, r * 2, r * 2, 0, 90);
+  path.AddArc(x, y + h - r * 2, r * 2, r * 2, 90, 90);
+  path.CloseFigure();
+}
 
-  int y = 68;
+int PanelHeight() {
+  return Scale(168) + static_cast<int>(g_devices.size()) * Scale(78);
+}
+
+void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
+  Gdiplus::GraphicsPath card;
+  AddRoundRect(card, 1, 1, width - 2.0f, height - 2.0f, Scale(18) * 1.0f);
+  Gdiplus::SolidBrush background(Gdiplus::Color(245, 16, 22, 36));
+  graphics.FillPath(&background, &card);
+
+  Gdiplus::FontFamily family(UiFont());
+  Gdiplus::Font title(&family, Scale(18) * 1.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+  Gdiplus::Font body(&family, Scale(13) * 1.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::Font small(&family, Scale(11) * 1.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
+  Gdiplus::SolidBrush muted(Gdiplus::Color(255, 168, 180, 200));
+  Gdiplus::SolidBrush accent(Gdiplus::Color(255, 126, 200, 255));
+
+  graphics.DrawString(L"Transmitir sonido", -1, &title, Gdiplus::PointF(Scale(16) * 1.0f, Scale(14) * 1.0f), &white);
+  Gdiplus::Pen close_pen(Gdiplus::Color(255, 255, 255, 255), Scale(2) * 1.0f);
+  const float close_x = width - Scale(28) * 1.0f;
+  const float close_y = Scale(18) * 1.0f;
+  graphics.DrawLine(&close_pen, close_x, close_y, close_x + Scale(12), close_y + Scale(12));
+  graphics.DrawLine(&close_pen, close_x + Scale(12), close_y, close_x, close_y + Scale(12));
+
+  graphics.DrawString(g_source.c_str(), -1, &body, Gdiplus::PointF(Scale(16) * 1.0f, Scale(42) * 1.0f), &muted);
+  graphics.DrawString(L"Wi-Fi", -1, &small, Gdiplus::PointF(width - Scale(52) * 1.0f, Scale(44) * 1.0f), &accent);
+
+  wchar_t header[64];
+  swprintf_s(header, L"DISPOSITIVOS CONECTADOS · %d", static_cast<int>(g_devices.size()));
+  graphics.DrawString(header, -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, Scale(68) * 1.0f), &muted);
+
+  int y = Scale(90);
   for (const auto& device : g_devices) {
-    SetTextColor(hdc, RGB(255, 255, 255));
-    RECT name{16, y, rect.right - 70, y + 20};
-    DrawTextW(hdc, device.name.c_str(), -1, &name, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    SetTextColor(hdc, RGB(160, 170, 190));
-    RECT state{16, y + 18, rect.right - 70, y + 36};
-    const wchar_t* label = !device.supports_live
-                               ? L"Actualizá TK Music en ese equipo"
-                               : (device.enabled ? L"Conectado" : L"Apagado para esta transmisión");
-    DrawTextW(hdc, label, -1, &state, DT_LEFT | DT_SINGLELINE);
+    Gdiplus::GraphicsPath row;
+    AddRoundRect(row, Scale(12) * 1.0f, y * 1.0f, width - Scale(24) * 1.0f, Scale(70) * 1.0f, Scale(12) * 1.0f);
+    Gdiplus::SolidBrush row_bg(Gdiplus::Color(255, 27, 36, 56));
+    graphics.FillPath(&row_bg, &row);
 
-    RECT toggle{rect.right - 58, y + 6, rect.right - 16, y + 28};
-    HBRUSH toggle_brush = CreateSolidBrush(device.enabled && device.supports_live
-                                               ? RGB(47, 127, 255)
-                                               : RGB(70, 78, 96));
-    FillRect(hdc, &toggle, toggle_brush);
-    DeleteObject(toggle_brush);
+    Gdiplus::SolidBrush icon_bg(Gdiplus::Color(255, 47, 127, 255));
+    graphics.FillEllipse(&icon_bg, Scale(22) * 1.0f, y + Scale(12) * 1.0f, Scale(28) * 1.0f, Scale(28) * 1.0f);
+    Gdiplus::Pen device_pen(Gdiplus::Color(255, 255, 255, 255), Scale(1) * 1.0f);
+    graphics.DrawRectangle(&device_pen, Scale(31) * 1.0f, y + Scale(18) * 1.0f, Scale(10) * 1.0f, Scale(16) * 1.0f);
 
-    RECT bar{16, y + 42, rect.right - 56, y + 50};
-    HBRUSH track = CreateSolidBrush(RGB(40, 50, 72));
-    FillRect(hdc, &bar, track);
-    DeleteObject(track);
-    RECT fill = bar;
-    fill.right = bar.left + (bar.right - bar.left) * device.volume / 100;
-    HBRUSH fill_brush = CreateSolidBrush(device.enabled ? RGB(63, 180, 255) : RGB(90, 98, 116));
-    FillRect(hdc, &fill, fill_brush);
-    DeleteObject(fill_brush);
+    graphics.DrawString(device.name.c_str(), -1, &body,
+                        Gdiplus::RectF(Scale(58) * 1.0f, y + Scale(8) * 1.0f, width - Scale(130) * 1.0f, Scale(20) * 1.0f),
+                        nullptr, &white);
+    const wchar_t* state = !device.supports_live
+                               ? L"Actualiza TK Music en ese equipo"
+                               : (device.enabled ? L"Conectado" : L"Conectado · apagado para esta transmisión");
+    graphics.DrawString(state, -1, &small,
+                        Gdiplus::RectF(Scale(58) * 1.0f, y + Scale(28) * 1.0f, width - Scale(130) * 1.0f, Scale(18) * 1.0f),
+                        nullptr, &muted);
+
+    const float pill_x = width - Scale(62) * 1.0f;
+    const float pill_y = y + Scale(12) * 1.0f;
+    const float pill_w = Scale(40) * 1.0f;
+    const float pill_h = Scale(22) * 1.0f;
+    Gdiplus::GraphicsPath pill;
+    AddRoundRect(pill, pill_x, pill_y, pill_w, pill_h, pill_h / 2);
+    const bool on = device.enabled && device.supports_live;
+    Gdiplus::SolidBrush pill_brush(on ? Gdiplus::Color(255, 47, 127, 255) : Gdiplus::Color(255, 74, 85, 104));
+    graphics.FillPath(&pill_brush, &pill);
+    Gdiplus::SolidBrush thumb(Gdiplus::Color(255, 255, 255, 255));
+    const float thumb_x = on ? pill_x + pill_w - pill_h + Scale(2) : pill_x + Scale(2);
+    graphics.FillEllipse(&thumb, thumb_x, pill_y + Scale(2) * 1.0f, pill_h - Scale(4), pill_h - Scale(4));
+
+    const float bar_x = Scale(22) * 1.0f;
+    const float bar_y = y + Scale(52) * 1.0f;
+    const float bar_w = width - Scale(78) * 1.0f;
+    Gdiplus::SolidBrush track(Gdiplus::Color(255, 49, 64, 92));
+    graphics.FillRectangle(&track, bar_x, bar_y, bar_w, Scale(6) * 1.0f);
+    Gdiplus::SolidBrush fill(on ? Gdiplus::Color(255, 63, 211, 255) : Gdiplus::Color(255, 90, 98, 116));
+    graphics.FillRectangle(&fill, bar_x, bar_y, bar_w * device.volume / 100.0f, Scale(6) * 1.0f);
     wchar_t volume[8];
     swprintf_s(volume, L"%d%%", device.volume);
-    SetTextColor(hdc, RGB(200, 210, 225));
-    RECT volume_rect{rect.right - 50, y + 36, rect.right - 12, y + 56};
-    DrawTextW(hdc, volume, -1, &volume_rect, DT_RIGHT | DT_SINGLELINE);
-    y += 68;
+    graphics.DrawString(volume, -1, &small, Gdiplus::PointF(width - Scale(50) * 1.0f, y + Scale(46) * 1.0f), &white);
+    y += Scale(78);
   }
 
-  RECT button{16, rect.bottom - 52, rect.right - 16, rect.bottom - 16};
-  HBRUSH button_brush = CreateSolidBrush(g_transmitting ? RGB(220, 64, 72) : RGB(47, 160, 255));
-  FillRect(hdc, &button, button_brush);
-  DeleteObject(button_brush);
-  SetTextColor(hdc, RGB(255, 255, 255));
-  wchar_t button_text[64];
-  if (g_transmitting) {
-    wcscpy_s(button_text, L"Detener transmisión");
-  } else {
-    swprintf_s(button_text, L"Transmitir a %d dispositivos", g_count);
-  }
-  DrawTextW(hdc, button_text, -1, &button, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+  Gdiplus::GraphicsPath button;
+  AddRoundRect(button, Scale(16) * 1.0f, height - Scale(52) * 1.0f, width - Scale(32) * 1.0f, Scale(36) * 1.0f,
+               Scale(10) * 1.0f);
+  Gdiplus::SolidBrush button_brush(g_transmitting ? Gdiplus::Color(255, 220, 64, 72) : Gdiplus::Color(255, 47, 127, 255));
+  graphics.FillPath(&button_brush, &button);
+  const wchar_t* button_text = g_transmitting ? L"Detener transmisión" : L"Transmitir";
+  Gdiplus::StringFormat center;
+  center.SetAlignment(Gdiplus::StringAlignmentCenter);
+  center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+  graphics.DrawString(button_text, -1, &body,
+                      Gdiplus::RectF(Scale(16) * 1.0f, height - Scale(52) * 1.0f, width - Scale(32) * 1.0f, Scale(36) * 1.0f),
+                      &center, &white);
   if (!g_status.empty()) {
-    SetTextColor(hdc, RGB(255, 196, 120));
-    RECT status{16, rect.bottom - 74, rect.right - 16, rect.bottom - 54};
-    DrawTextW(hdc, g_status.c_str(), -1, &status, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    graphics.DrawString(g_status.c_str(), -1, &small,
+                        Gdiplus::RectF(Scale(16) * 1.0f, height - Scale(72) * 1.0f, width - Scale(32) * 1.0f, Scale(16) * 1.0f),
+                        nullptr, &accent);
   }
-  EndPaint(hwnd, &ps);
+}
+
+void PaintBubbleWindow(HWND hwnd) {
+  EnsureGdiplus();
+  g_dpi = ReadDpi(hwnd);
+  const int size = Scale(96);
+  Present(hwnd, size, size, DrawBubble);
+}
+
+void PaintPanelWindow(HWND hwnd) {
+  EnsureGdiplus();
+  g_dpi = ReadDpi(hwnd);
+  Present(hwnd, Scale(320), PanelHeight(), DrawPanel);
+}
+
+void SyncSpin(HWND hwnd) {
+  const bool spin = g_transmitting && AnimationsEnabled() && IsWindowVisible(hwnd);
+  if (spin) {
+    SetTimer(hwnd, kSpinTimer, 40, nullptr);
+  } else {
+    KillTimer(hwnd, kSpinTimer);
+    if (!g_transmitting) g_angle = 0;
+  }
 }
 
 void PlacePanel() {
   if (!g_bubble || !g_panel) return;
+  g_dpi = ReadDpi(g_panel);
   RECT bubble;
   GetWindowRect(g_bubble, &bubble);
-  const int height = 150 + static_cast<int>(g_devices.size()) * 68;
-  SetWindowPos(g_panel, HWND_TOPMOST, bubble.left - 280, bubble.top, 300,
-               (std::min)(height, 520), SWP_SHOWWINDOW);
+  const int width = Scale(320);
+  const int height = PanelHeight();
+  SetWindowPos(g_panel, HWND_TOPMOST, bubble.left - width - Scale(8), bubble.top, width, height, SWP_SHOWWINDOW);
+  PaintPanelWindow(g_panel);
 }
 
 LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
-    case WM_PAINT:
-      PaintPanel(hwnd);
-      return 0;
     case WM_LBUTTONUP: {
       const int x = GET_X_LPARAM(lparam);
       const int y = GET_Y_LPARAM(lparam);
       RECT rect;
       GetClientRect(hwnd, &rect);
-      if (y >= rect.bottom - 52) {
+      if (y <= Scale(40) && x >= rect.right - Scale(40)) {
+        Emit("closePanel");
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+      }
+      if (y >= rect.bottom - Scale(52)) {
         Emit("transmit");
         return 0;
       }
-      int row_y = 68;
+      int row_y = Scale(90);
       for (const auto& device : g_devices) {
-        if (y >= row_y && y < row_y + 68) {
-          if (x >= rect.right - 58 && y < row_y + 32 && device.supports_live) {
-            Emit("toggle", {{flutter::EncodableValue("id"), flutter::EncodableValue(device.id)},
-                            {flutter::EncodableValue("enabled"), flutter::EncodableValue(!device.enabled)}});
-          } else if (y >= row_y + 36) {
-            const int left = 16;
-            const int right = rect.right - 56;
+        if (y >= row_y && y < row_y + Scale(70)) {
+          if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.supports_live) {
+            Emit("toggle", device.id, !device.enabled, device.volume);
+          } else if (y >= row_y + Scale(44)) {
+            const int left = Scale(22);
+            const int right = rect.right - Scale(56);
             const int volume = std::clamp((x - left) * 100 / (std::max)(1, right - left), 0, 100);
-            Emit("volume", {{flutter::EncodableValue("id"), flutter::EncodableValue(device.id)},
-                            {flutter::EncodableValue("volume"), flutter::EncodableValue(volume)}});
+            Emit("volume", device.id, device.enabled, volume);
           }
           return 0;
         }
-        row_y += 68;
+        row_y += Scale(78);
       }
       return 0;
     }
@@ -294,8 +389,12 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
 
 LRESULT CALLBACK BubbleProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
-    case WM_PAINT:
-      PaintBubble(hwnd);
+    case WM_TIMER:
+      if (wparam == kSpinTimer) {
+        g_angle += 8;
+        if (g_angle >= 360) g_angle -= 360;
+        PaintBubbleWindow(hwnd);
+      }
       return 0;
     case WM_LBUTTONDOWN:
       g_dragging = true;
@@ -315,8 +414,7 @@ LRESULT CALLBACK BubbleProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
         const int dx = now.x - g_drag_start.x;
         const int dy = now.y - g_drag_start.y;
         if (dx * dx + dy * dy > 16) g_moved = true;
-        SetWindowPos(hwnd, HWND_TOPMOST, g_window_start.x + dx, g_window_start.y + dy, 0, 0,
-                     SWP_NOSIZE);
+        SetWindowPos(hwnd, HWND_TOPMOST, g_window_start.x + dx, g_window_start.y + dy, 0, 0, SWP_NOSIZE);
         if (g_panel_open) PlacePanel();
       }
       return 0;
@@ -341,6 +439,9 @@ LRESULT CALLBACK BubbleProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
       if (cmd == kMenuHide) Emit("hide");
       return 0;
     }
+    case WM_SHOWWINDOW:
+      SyncSpin(hwnd);
+      return 0;
   }
   return DefWindowProc(hwnd, message, wparam, lparam);
 }
@@ -359,22 +460,22 @@ void EnsureWindows() {
     panel.hInstance = GetModuleHandle(nullptr);
     panel.lpszClassName = kPanelClass;
     panel.hCursor = LoadCursor(nullptr, IDC_ARROW);
-    panel.hbrBackground = nullptr;
     RegisterClassW(&panel);
     registered = true;
   }
   if (!g_bubble) {
-    const int x = GetSystemMetrics(SM_CXSCREEN) - kBubbleSize - 24;
+    g_dpi = ReadDpi(nullptr);
+    const int size = Scale(96);
+    const int x = GetSystemMetrics(SM_CXSCREEN) - size - Scale(24);
     const int y = GetSystemMetrics(SM_CYSCREEN) / 3;
     g_bubble = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, kBubbleClass,
-                               L"TK Music", WS_POPUP, x, y, kBubbleSize, kBubbleSize, nullptr,
-                               nullptr, GetModuleHandle(nullptr), nullptr);
-    SetLayeredWindowAttributes(g_bubble, RGB(1, 1, 1), 0, LWA_COLORKEY);
+                               L"TK Music", WS_POPUP, x, y, size, size, nullptr, nullptr,
+                               GetModuleHandle(nullptr), nullptr);
   }
   if (!g_panel) {
-    g_panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, kPanelClass, L"Transmitir sonido",
-                              WS_POPUP | WS_BORDER, 0, 0, 300, 360, nullptr, nullptr,
-                              GetModuleHandle(nullptr), nullptr);
+    g_panel = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, kPanelClass,
+                              L"Transmitir sonido", WS_POPUP, 0, 0, Scale(320), Scale(360), nullptr,
+                              nullptr, GetModuleHandle(nullptr), nullptr);
   }
 }
 
@@ -385,20 +486,21 @@ void FloatingBubble::SetActionHandler(ActionFn handler) {
   g_action = action_;
 }
 
-void FloatingBubble::Show(const flutter::EncodableMap& snapshot) {
+void FloatingBubble::Show(const BubbleSnapshot& snapshot) {
   ReadSnapshot(snapshot);
   EnsureWindows();
   ShowWindow(g_bubble, SW_SHOWNOACTIVATE);
-  InvalidateRect(g_bubble, nullptr, TRUE);
+  PaintBubbleWindow(g_bubble);
+  SyncSpin(g_bubble);
   if (g_panel_open) {
     PlacePanel();
-    InvalidateRect(g_panel, nullptr, TRUE);
   } else if (g_panel) {
     ShowWindow(g_panel, SW_HIDE);
   }
 }
 
 void FloatingBubble::Hide() {
+  if (g_bubble) KillTimer(g_bubble, kSpinTimer);
   if (g_panel) ShowWindow(g_panel, SW_HIDE);
   if (g_bubble) ShowWindow(g_bubble, SW_HIDE);
 }

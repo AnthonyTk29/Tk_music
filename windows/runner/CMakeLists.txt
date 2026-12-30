@@ -57,6 +57,8 @@ target_link_libraries(${BINARY_NAME} PRIVATE "propsys.lib" "shell32.lib" "window
 target_link_libraries(${BINARY_NAME} PRIVATE "runtimeobject.lib")
 # loopback_recorder_plugin.cpp: "Grabar mezcla" (captura loopback de WASAPI;
 # ole32 y shell32 ya están arriba).
+# floating_bubble.cpp: burbuja y panel con GDI+ (bordes suaves y transparencia).
+target_link_libraries(${BINARY_NAME} PRIVATE "gdiplus.lib")
 # midi_plugin.cpp: controladores DJ por MIDI (WinMM).
 target_link_libraries(${BINARY_NAME} PRIVATE "winmm.lib")
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
