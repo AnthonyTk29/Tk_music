@@ -1,0 +1,146 @@
+diff -urN a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
+--- a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java	2026-12-30 16:41:12.672147200 -0500
++++ b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java	2026-12-30 16:41:12.759159600 -0500
+@@ -29,6 +29,9 @@
+ import androidx.media3.exoplayer.NoSampleRenderer;
+ import androidx.media3.exoplayer.Renderer;
+ import androidx.media3.exoplayer.RenderersFactory;
++import androidx.media3.exoplayer.audio.AudioSink;
++import androidx.media3.exoplayer.audio.DefaultAudioSink;
++import androidx.media3.common.audio.AudioProcessor;
+ import androidx.media3.extractor.DefaultExtractorsFactory;
+ import androidx.media3.common.Metadata;
+ import androidx.media3.exoplayer.metadata.MetadataOutput;
+@@ -105,6 +108,9 @@
+     private int lastPlaylistLength = 0;
+     private Map<String, Object> pendingPlaybackEvent;
+ 
++    // TK Music: ver ChannelSideAudioProcessor.
++    private final ChannelSideAudioProcessor channelSideProcessor = new ChannelSideAudioProcessor();
++
+     private ExoPlayer player;
+     private Integer audioSessionId;
+     private Integer errorCode;
+@@ -457,6 +463,10 @@
+                 setVolume((float) ((double) ((Double) call.argument("volume"))));
+                 result.success(new HashMap<String, Object>());
+                 break;
++            case "tkSetChannelSide":
++                channelSideProcessor.setSide((Integer) call.argument("side"));
++                result.success(new HashMap<String, Object>());
++                break;
+             case "setSpeed":
+                 setSpeed((float) ((double) ((Double) call.argument("speed"))));
+                 result.success(new HashMap<String, Object>());
+@@ -777,8 +787,16 @@
+     private void ensurePlayerInitialized() {
+         if (player == null) {
+             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
+-                Renderer[] defaultRenderers = new DefaultRenderersFactory(context)
+-                    .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
++                Renderer[] defaultRenderers = new DefaultRenderersFactory(context) {
++                    @Override
++                    protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput, boolean enableAudioTrackPlaybackParams) {
++                        return new DefaultAudioSink.Builder(context)
++                            .setEnableFloatOutput(enableFloatOutput)
++                            .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
++                            .setAudioProcessors(new AudioProcessor[] { channelSideProcessor })
++                            .build();
++                    }
++                }.createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
+                 Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 1);
+                 allRenderers[defaultRenderers.length] = new ObserverRenderer();
+                 return allRenderers;
+diff -urN a/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java b/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java
+--- a/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java	1969-12-31 19:00:00.000000000 -0500
++++ b/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java	2026-12-30 16:41:12.761144900 -0500
+@@ -0,0 +1,51 @@
++package com.ryanheise.just_audio;
++
++import androidx.media3.common.C;
++import androidx.media3.common.audio.BaseAudioProcessor;
++import java.nio.ByteBuffer;
++
++/**
++ * TK Music: deja sonar un solo lado de una canción estéreo, copiado a los dos
++ * parlantes. Con SIDE_BOTH las muestras pasan idénticas. El lado se puede
++ * cambiar mientras suena.
++ */
++final class ChannelSideAudioProcessor extends BaseAudioProcessor {
++    static final int SIDE_BOTH = 0;
++    static final int SIDE_LEFT = 1;
++    static final int SIDE_RIGHT = 2;
++
++    // Se cambia desde el hilo principal y se lee desde el de reproducción.
++    private volatile int side = SIDE_BOTH;
++
++    void setSide(int side) {
++        this.side = side;
++    }
++
++    @Override
++    protected AudioFormat onConfigure(AudioFormat inputAudioFormat) {
++        // Lo mono y lo multicanal no tienen "un lado": no se tocan.
++        boolean stereo16 = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT
++                && inputAudioFormat.channelCount == 2;
++        return stereo16 ? inputAudioFormat : AudioFormat.NOT_SET;
++    }
++
++    @Override
++    public void queueInput(ByteBuffer inputBuffer) {
++        int size = inputBuffer.remaining();
++        if (size == 0) return;
++        ByteBuffer output = replaceOutputBuffer(size);
++        int side = this.side;
++        if (side == SIDE_BOTH) {
++            output.put(inputBuffer);
++        } else {
++            while (inputBuffer.remaining() >= 4) {
++                short left = inputBuffer.getShort();
++                short right = inputBuffer.getShort();
++                short kept = side == SIDE_LEFT ? left : right;
++                output.putShort(kept);
++                output.putShort(kept);
++            }
++        }
++        output.flip();
++    }
++}
+diff -urN a/lib/just_audio.dart b/lib/just_audio.dart
+--- a/lib/just_audio.dart	2026-12-30 16:41:12.523145300 -0500
++++ b/lib/just_audio.dart	2026-12-30 16:41:12.579146300 -0500
+@@ -1181,6 +1181,23 @@
+     await (await _platform).setVolume(SetVolumeRequest(volume: volume));
+   }
+ 
++  /// TK Music (solo Android): 0 = los dos lados, 1 = solo el izquierdo,
++  /// 2 = solo el derecho (copiado a los dos parlantes). Se puede cambiar
++  /// mientras suena y se conserva al cargar otra canción.
++  int _tkChannelSide = 0;
++
++  Future<void> tkSetChannelSide(int side) async {
++    if (_disposed || !_isAndroid()) return;
++    _tkChannelSide = side;
++    final platform = await _platform;
++    if (platform is _IdleAudioPlayer) return;
++    await _tkSendChannelSide(platform);
++  }
++
++  Future<void> _tkSendChannelSide(AudioPlayerPlatform platform) =>
++      MethodChannel('com.ryanheise.just_audio.methods.${platform.id}')
++          .invokeMethod<void>('tkSetChannelSide', {'side': _tkChannelSide});
++
+   /// Sets whether silence should be skipped in audio playback. (Currently
+   /// Android only).
+   Future<void> setSkipSilenceEnabled(bool enabled) async {
+@@ -1692,6 +1709,10 @@
+             if (checkInterruption()) return inactiveResult(platform);
+           }
+         }
++        if (_isAndroid() && _tkChannelSide != 0) {
++          await _tkSendChannelSide(platform);
++          if (checkInterruption()) return inactiveResult(platform);
++        }
+         if (!automaticallyWaitsToMinimizeStalling) {
+           // Only set if different from default.
+           await platform.setAutomaticallyWaitsToMinimizeStalling(

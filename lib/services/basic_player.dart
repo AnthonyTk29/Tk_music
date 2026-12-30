@@ -1,10 +1,31 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 import 'package:media_kit/media_kit.dart' as mk;
 
 import 'package:tk_music/core/platform.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
+
+/// Filtro de mpv que deja sonar solo [channels], copiado a los dos parlantes
+/// y al mismo volumen que el original (vacío = la canción tal cual).
+///
+/// La libmpv de la app solo trae el filtro `equalizer`, sin `pan`: con un
+/// ancho enorme su ganancia es pareja en todo el rango audible, así que
+/// -200 dB apagan el lado que sobra. El otro sube 6,02 dB porque pasar a mono
+/// lo deja a la mitad. Medido con la salida real en
+/// test/channel_side_output_test.dart.
+String channelSideFilter(AudioChannels channels) {
+  if (channels == AudioChannels.both) return '';
+  final (keep, mute) =
+      channels == AudioChannels.left ? ('FL', 'FR') : ('FR', 'FL');
+  String gain(String side, String db) =>
+      'equalizer=f=1000:t=q:w=0.001:g=$db:c=$side';
+  return 'format=doublep,format=channels=stereo,'
+      'lavfi=[${gain(mute, '-200')},${gain(keep, '6.0206')}],'
+      'format=channels=mono,format=channels=stereo';
+}
 
 /// Reproductor mínimo para los motores que manejan su propio audio aparte
 /// del reproductor principal ("Sincronizar con otro dispositivo" y el
@@ -96,6 +117,20 @@ class BasicPlayer {
       // media_kit usa la escala de mpv (0-100, y hasta 130 por defecto).
       ? _mkPlayer!.setVolume((volume * 100).clamp(0, 130).toDouble())
       : _jaPlayer!.setVolume(volume);
+
+  /// ¿Se puede elegir qué lado de la canción suena en esta plataforma?
+  static bool get supportsChannels => isDesktopPlatform || Platform.isAndroid;
+
+  /// Qué lado de la canción suena. Se puede cambiar mientras suena y se
+  /// conserva al cargar otra.
+  Future<void> setChannels(AudioChannels channels) async {
+    if (!supportsChannels) return;
+    if (!_isDesktop) return _jaPlayer!.tkSetChannelSide(channels.index);
+    final platform = _mkPlayer!.platform;
+    if (platform is mk.NativePlayer) {
+      await platform.setProperty('af', channelSideFilter(channels));
+    }
+  }
 
   bool get playing =>
       _isDesktop ? _mkPlayer!.state.playing : _jaPlayer!.playing;

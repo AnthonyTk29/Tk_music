@@ -293,6 +293,14 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - **Ajuste fino por dispositivo ("Sincronía"):** el **retraso de este dispositivo** (−600 a +600 ms, de a 10 o 50) compensa el parlante: uno Bluetooth suma 150–300 ms que ningún reproductor informa. Se escucha el cambio en el momento y queda guardado. El invitado ve además su desfase medido ("Muy bien · +3 ms").
 - Probado de punta a punta con dos reproductores reales conectados por Wi-Fi: **0–2 ms** de diferencia, y con +100 ms de ajuste el invitado queda 100 ms adelante.
 
+**Canales por dispositivo (L / R)**
+- Se prende en **Ajustes → Canales por dispositivo (L / R)** del **anfitrión**. Viene **apagado**: todos reproducen la canción completa, como siempre.
+- Prendido, el anfitrión ve los botones **L** y **R** en cada dispositivo conectado y en el suyo. Con solo **L**, ese equipo reproduce únicamente el lado izquierdo de la canción, por sus dos parlantes, y queda **en silencio** en los tramos que solo suenan a la derecha. Con **R**, al revés. Con los dos, suena completa. Siempre queda al menos uno prendido.
+- Se cambia mientras suena, sin perder la sincronía. El invitado ve qué lado le tocó y lo conserva si se reconecta.
+- Una canción grabada en **mono** suena igual en todos: no tiene dos lados.
+- Los invitados necesitan esta versión de TK Music (Android o desktop); en los que no la tienen, los botones salen deshabilitados.
+- El sonido en vivo de la burbuja también respeta el lado por **Wi-Fi**. Por **Bluetooth** viaja en mono, así que ahí no se separa.
+
 **Recuperación**
 - **Resincronizar** (invitado) o **Resincronizar invitados** (anfitrión): vuelve a medir el reloj y se alinea con lo que suena.
 - **Reconectar** si se corta la conexión, sin volver a bajar lo que ya tenía.

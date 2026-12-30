@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/live/floating_bubble_state.dart';
 import 'package:tk_music/domain/live/jitter_buffer.dart';
 import 'package:tk_music/domain/live/live_audio_format.dart';
@@ -421,7 +422,11 @@ class LiveStreamSession extends ChangeNotifier {
       case JitterPullKind.waiting:
         return;
       case JitterPullKind.ready:
-        unawaited(_sink.write(pull.pcm!));
+        // El vivo respeta el lado elegido para este dispositivo. Por
+        // Bluetooth viaja en mono: ahí no hay lados que separar.
+        unawaited(_sink.write(format.channels == 2
+            ? keepStereoSide(pull.pcm!, engine.channels)
+            : pull.pcm!));
       case JitterPullKind.missing:
         unawaited(_sink.write(silentPacket(format)));
     }
