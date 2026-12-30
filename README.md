@@ -40,13 +40,16 @@ flutter pub get
 flutter build apk --release
 ```
 
-`flutter build apk --release` genera `build/app/outputs/flutter-apk/app-release.apk` solo para `arm64-v8a`, que es la arquitectura de los teléfonos actuales. El APK de release no incluye `x86` ni `x86_64`. El debug sí puede seguir usándose en el emulador.
+`flutter build apk --release` genera `build/app/outputs/flutter-apk/app-release.apk` con `armeabi-v7a` y `arm64-v8a`, para teléfonos de 32 y 64 bits. El APK de release no incluye `x86` ni `x86_64`. El debug sí puede seguir usándose en el emulador.
 
-Para un teléfono viejo de 32 bits:
+Para un APK de una sola ABI, por debajo de 25 MB, en PowerShell o en una terminal:
 
-```bash
-flutter build apk --release -PtkReleaseAbi=armeabi-v7a
+```powershell
+flutter build apk --release --target-platform android-arm
+flutter build apk --release --target-platform android-arm64
 ```
+
+El primero deja solo `armeabi-v7a`. El segundo deja solo `arm64-v8a`. Cada uno incluye `libapp.so` y `libflutter.so` de esa ABI.
 
 Las librerías nativas del release van comprimidas (`useLegacyPackaging`). El archivo pesa menos; al instalar, Android las extrae y la app ocupa más en el teléfono que con las `.so` sin comprimir.
 

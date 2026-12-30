@@ -1,6 +1,6 @@
 # TK Music — Funcionalidades
 
-Reproductor de música para **Android** y **Windows** (con soporte parcial para Linux y macOS). El APK de release se genera con `flutter build apk --release` y queda en `build/app/outputs/flutter-apk/app-release.apk`, solo `arm64-v8a`. Para un teléfono de 32 bits: `flutter build apk --release -PtkReleaseAbi=armeabi-v7a`. El APK de Android no incluye el Modo DJ ni el reproductor de la PC. Reproduce la música del dispositivo y también **música en línea** gratis y legal. Permite escuchar lo mismo a la vez en varios dispositivos por **Wi-Fi o Bluetooth**, con letras sincronizadas, karaoke, reacciones y mezcla automática estilo DJ.
+Reproductor de música para **Android** y **Windows** (con soporte parcial para Linux y macOS). El APK de release se genera con `flutter build apk --release` y queda en `build/app/outputs/flutter-apk/app-release.apk`, con `armeabi-v7a` y `arm64-v8a`. Para un APK de una sola ABI: `flutter build apk --release --target-platform android-arm` o `--target-platform android-arm64`. El APK de Android no incluye el Modo DJ ni el reproductor de la PC. Reproduce la música del dispositivo y también **música en línea** gratis y legal. Permite escuchar lo mismo a la vez en varios dispositivos por **Wi-Fi o Bluetooth**, con letras sincronizadas, karaoke, reacciones y mezcla automática estilo DJ.
 
 ---
 

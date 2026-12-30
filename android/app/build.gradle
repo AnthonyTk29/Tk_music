@@ -60,12 +60,22 @@ android {
         multiDexEnabled true
     }
 
-    // Release: un solo ABI, para que app-release.apk no cargue x86 ni las
-    // otras arquitecturas que meten Flutter, mobile_scanner y Crashlytics.
+    // Release: teléfonos de 32 y 64 bits. Nunca x86 ni x86_64.
     // Debug no filtra: el emulador puede seguir en x86 o x86_64.
-    // Teléfonos viejos de 32 bits:
-    //   flutter build apk --release -PtkReleaseAbi=armeabi-v7a
-    def releaseAbi = (project.findProperty('tkReleaseAbi') ?: 'arm64-v8a').toString()
+    // Flutter 3.32 pasa -Ptarget-platform. El build normal manda
+    // android-arm,android-arm64,android-x64; aquí se descarta x64.
+    // Un APK de una sola ABI, por debajo de 25 MB:
+    //   flutter build apk --release --target-platform android-arm
+    //   flutter build apk --release --target-platform android-arm64
+    def armAbis = [
+        'android-arm'  : 'armeabi-v7a',
+        'android-arm64': 'arm64-v8a',
+    ]
+    def requestedPlatforms = (project.findProperty('target-platform') ?: 'android-arm,android-arm64').toString()
+    def releaseAbis = requestedPlatforms.split(',').collect { armAbis[it.trim()] }.findAll { it }
+    if (releaseAbis.isEmpty()) {
+        releaseAbis = ['armeabi-v7a', 'arm64-v8a']
+    }
 
     def keyPropertiesFile = rootProject.file('key.properties')
     def keyProperties = new Properties()
@@ -84,7 +94,7 @@ android {
     buildTypes {
         release {
             ndk {
-                abiFilters releaseAbi
+                abiFilters(*releaseAbis)
             }
             if (keyPropertiesFile.exists()) {
                 signingConfig signingConfigs.release
