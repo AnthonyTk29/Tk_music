@@ -5,6 +5,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -25,8 +27,13 @@ import kotlin.math.sin
 /// anillo. Si la pantalla se apaga, o Android tiene las animaciones
 /// desactivadas, el anillo se dibuja quieto y no hay animador corriendo.
 class OrbitalBubbleView(context: Context) : View(context) {
-    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#2F7FFF")
+    private val logo: Bitmap? = BitmapFactory.decodeResource(
+        context.resources,
+        R.mipmap.ic_launcher,
+    )
+    private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#663FD3FF")
         style = Paint.Style.FILL
     }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -49,13 +56,6 @@ class OrbitalBubbleView(context: Context) : View(context) {
         textSize = dp(12f)
         isFakeBoldText = true
     }
-    private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
-        style = Paint.Style.STROKE
-        strokeWidth = dp(2.5f)
-        strokeCap = Paint.Cap.ROUND
-    }
-
     private var transmitting = false
     private var deviceCount = 0
     private var angle = 0f
@@ -117,8 +117,17 @@ class OrbitalBubbleView(context: Context) : View(context) {
             }
         }
 
-        canvas.drawCircle(cx, cy, bubbleRadius, fill)
-        drawHeadphones(canvas, cx, cy, bubbleRadius)
+        canvas.drawCircle(cx, cy + dp(2f), bubbleRadius + dp(3f), shadow)
+        val image = logo
+        if (image != null) {
+            val dest = RectF(
+                cx - bubbleRadius,
+                cy - bubbleRadius,
+                cx + bubbleRadius,
+                cy + bubbleRadius,
+            )
+            canvas.drawBitmap(image, null, dest, logoPaint)
+        }
 
         if (transmitting && deviceCount > 0) {
             val bx = cx + bubbleRadius * 0.72f
@@ -127,37 +136,6 @@ class OrbitalBubbleView(context: Context) : View(context) {
             val label = if (deviceCount > 9) "9+" else deviceCount.toString()
             canvas.drawText(label, bx, by + dp(4f), badgeText)
         }
-    }
-
-    private fun drawHeadphones(canvas: Canvas, cx: Float, cy: Float, bubbleRadius: Float) {
-        val box = RectF(
-            cx - bubbleRadius * 0.46f,
-            cy - bubbleRadius * 0.42f,
-            cx + bubbleRadius * 0.46f,
-            cy + bubbleRadius * 0.18f,
-        )
-        canvas.drawArc(box, 200f, 140f, false, icon)
-        val cup = Paint(icon).apply { style = Paint.Style.FILL }
-        val cupW = bubbleRadius * 0.16f
-        val cupH = bubbleRadius * 0.34f
-        canvas.drawRoundRect(
-            box.left - cupW * 0.2f,
-            cy - cupH * 0.15f,
-            box.left + cupW,
-            cy + cupH,
-            cupW * 0.4f,
-            cupW * 0.4f,
-            cup,
-        )
-        canvas.drawRoundRect(
-            box.right - cupW,
-            cy - cupH * 0.15f,
-            box.right + cupW * 0.2f,
-            cy + cupH,
-            cupW * 0.4f,
-            cupW * 0.4f,
-            cup,
-        )
     }
 
     private fun syncAnimation() {

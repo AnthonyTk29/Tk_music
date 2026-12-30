@@ -133,6 +133,8 @@ flutter:
     # Firmas de virus conocidos para la Revisión de seguridad (base inicial;
     # la app suma las nuevas al actualizar).
     - assets/security/firmas_base.tsv
+    # Logo real de la app (el mismo de store/app_icon_512.png).
+    - assets/logo/app_icon.png
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware

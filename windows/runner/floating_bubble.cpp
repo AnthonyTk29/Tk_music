@@ -1,4 +1,5 @@
 #include "floating_bubble.h"
+#include "resource.h"
 
 #include <windows.h>
 #include <windowsx.h>
@@ -183,9 +184,19 @@ void DrawBubble(Gdiplus::Graphics& graphics, int width, int height) {
       graphics.FillEllipse(&dot, x - d, y - d, d * 2, d * 2);
     }
   }
-  Gdiplus::SolidBrush fill(Gdiplus::Color(255, 47, 127, 255));
-  graphics.FillEllipse(&fill, cx - bubble_radius, cy - bubble_radius, bubble_radius * 2, bubble_radius * 2);
-  DrawHeadphones(graphics, cx, cy, bubble_radius);
+  // Sombra azul del logo, en el mismo tono de la marca.
+  Gdiplus::SolidBrush shadow(Gdiplus::Color(110, 63, 211, 255));
+  graphics.FillEllipse(&shadow, cx - bubble_radius - Scale(3), cy - bubble_radius + Scale(2),
+                       bubble_radius * 2 + Scale(6), bubble_radius * 2 + Scale(6));
+  HICON icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
+  if (icon) {
+    Gdiplus::Bitmap logo(icon);
+    graphics.DrawImage(&logo, cx - bubble_radius, cy - bubble_radius, bubble_radius * 2, bubble_radius * 2);
+  } else {
+    Gdiplus::SolidBrush fill(Gdiplus::Color(255, 47, 127, 255));
+    graphics.FillEllipse(&fill, cx - bubble_radius, cy - bubble_radius, bubble_radius * 2, bubble_radius * 2);
+    DrawHeadphones(graphics, cx, cy, bubble_radius);
+  }
   if (g_transmitting && g_count > 0) {
     const float bx = cx + bubble_radius * 0.72f;
     const float by = cy - bubble_radius * 0.72f;
