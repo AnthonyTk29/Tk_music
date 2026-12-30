@@ -23,11 +23,13 @@ class SyncCapacity {
     required this.supported,
     required this.maxConcurrent,
     this.reason,
+    this.enabled = true,
   });
 
   final bool supported;
   final int maxConcurrent;
   final String? reason;
+  final bool enabled;
 }
 
 sealed class BluetoothSyncEvent {}
@@ -328,6 +330,7 @@ class BluetoothSyncService implements SyncTransport {
       supported: result['supported'] as bool? ?? false,
       maxConcurrent: result['maxConcurrent'] as int? ?? 0,
       reason: result['reason'] as String?,
+      enabled: result['enabled'] as bool? ?? true,
     );
   }
 

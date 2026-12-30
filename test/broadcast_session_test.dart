@@ -288,5 +288,20 @@ void main() {
     await _settle();
     expect(guest.isActive, isFalse);
     expect(BroadcastSession.active, isNull);
+    expect(guest.notice, contains('Sincronizar'));
+  });
+
+  test('al retomar la pantalla, la sesión deja de estar guardada para la burbuja',
+      () async {
+    final net = _Net('Wi-Fi');
+    final host = BroadcastSession(
+        transport: net.endpoint(hosting: true), localName: 'Sala');
+    addTearDown(host.stop);
+    await host.startHost();
+    host.hold();
+    expect(BroadcastSession.held, same(host));
+    host.reclaim();
+    expect(BroadcastSession.held, isNull);
+    expect(host.isActive, isTrue);
   });
 }

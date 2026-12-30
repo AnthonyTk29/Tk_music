@@ -307,7 +307,21 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     // hasta probar — por eso se detecta por feature antes de ofrecer el rol.
     private fun getCapacity(result: MethodChannel.Result) {
         if (adapter == null || !hasBluetoothPermission()) {
-            result.success(mapOf("supported" to false, "maxConcurrent" to 0, "reason" to "no_bluetooth"))
+            result.success(mapOf(
+                "supported" to false,
+                "maxConcurrent" to 0,
+                "reason" to "no_bluetooth",
+                "enabled" to false,
+            ))
+            return
+        }
+        if (adapter?.isEnabled != true) {
+            result.success(mapOf(
+                "supported" to false,
+                "maxConcurrent" to 0,
+                "reason" to "bluetooth_off",
+                "enabled" to false,
+            ))
             return
         }
         val pm = activity.packageManager

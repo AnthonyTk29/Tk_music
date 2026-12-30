@@ -1,14 +1,17 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/domain/broadcast/broadcast_invite.dart';
+import 'package:tk_music/domain/broadcast/broadcast_join_code.dart';
 import 'package:tk_music/presentation/pages/qr_scan_screen.dart';
 import 'package:tk_music/presentation/widgets/app_header.dart';
+import 'package:tk_music/presentation/widgets/invite_qr.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
+import 'package:tk_music/services/broadcast/broadcast_invite_loader.dart';
 import 'package:tk_music/services/broadcast/broadcast_session.dart';
 import 'package:tk_music/services/broadcast/broadcast_settings.dart';
 import 'package:tk_music/services/broadcast/link_conflict.dart';
@@ -29,7 +32,8 @@ class BroadcastScreen extends StatefulWidget {
   State<BroadcastScreen> createState() => _BroadcastScreenState();
 }
 
-class _BroadcastScreenState extends State<BroadcastScreen> {
+class _BroadcastScreenState extends State<BroadcastScreen>
+    with WidgetsBindingObserver {
   BroadcastSession? _session;
   bool _useWifi = BroadcastSettings.instance.useWifi;
   String _deviceName = 'Este dispositivo';
@@ -37,16 +41,30 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
   String? _permissionError;
   String? _error;
   bool _guest = false;
+  bool _creating = false;
+  BroadcastInviteResult? _invite;
+  final _joinCode = TextEditingController();
+  final _invites = BroadcastInviteLoader();
 
   @override
   void initState() {
     super.initState();
     final current = BroadcastSession.active ?? BroadcastSession.held;
     if (current != null && current.isActive) {
+      current.reclaim();
       _session = current;
       current.addListener(_onSession);
     }
+    WidgetsBinding.instance.addObserver(this);
     unawaited(_loadName());
+    if (_session?.isHost == true) unawaited(_loadInvite());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && _session?.isHost == true) {
+      unawaited(_loadInvite());
+    }
   }
 
   Future<void> _loadName() async {
@@ -57,11 +75,16 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
   void _onSession() {
     final session = _session;
     if (session == null || session.isActive || !mounted) return;
-    setState(() => _session = null);
+    setState(() {
+      _error = session.notice ?? session.statusMessage;
+      _session = null;
+    });
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _joinCode.dispose();
     final session = _session;
     session?.removeListener(_onSession);
     if (session != null &&
@@ -114,8 +137,44 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
   }
 
   Future<void> _startHost() async {
-    if (!await _closeSyncIfNeeded()) return;
-    if (!_useWifi && !await _ensureBluetooth()) return;
+    setState(() {
+      _error = null;
+      _permissionError = null;
+      _creating = true;
+    });
+    if (!await _closeSyncIfNeeded()) {
+      if (mounted) setState(() => _creating = false);
+      return;
+    }
+    if (!_useWifi && !await _ensureBluetooth()) {
+      if (mounted) setState(() => _creating = false);
+      return;
+    }
+    if (!_useWifi) {
+      final capacity = await BluetoothSyncService().capacity();
+      if (!capacity.enabled || capacity.reason == 'bluetooth_off') {
+        if (mounted) {
+          setState(() {
+            _creating = false;
+            _error =
+                'Bluetooth está apagado. Enciéndelo y toca Reintentar.';
+          });
+        }
+        return;
+      }
+    } else {
+      final addresses = await WifiSyncService.localAddresses();
+      if (addresses.isEmpty) {
+        if (mounted) {
+          setState(() {
+            _creating = false;
+            _error =
+                'No hay Wi-Fi. Conecta este teléfono a la red y toca Reintentar.';
+          });
+        }
+        return;
+      }
+    }
     final session = BroadcastSession(
       transport: broadcastTransport(wifi: _useWifi, deviceName: _deviceName),
       localName: _deviceName,
@@ -125,13 +184,94 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
     } catch (e) {
       await session.stop();
       if (mounted) {
-        setState(() => _error = 'No se pudo abrir el enlace. Revisa la conexión.');
+        setState(() {
+          _creating = false;
+          _error = _useWifi
+              ? 'No se pudo abrir el enlace Wi-Fi. Revisa la red y toca Reintentar.'
+              : 'No se pudo abrir el enlace Bluetooth. Revisa que esté encendido y toca Reintentar.';
+        });
       }
       return;
     }
     _attachLive(session);
     session.addListener(_onSession);
-    if (mounted) setState(() => _session = session);
+    if (mounted) {
+      setState(() {
+        _session = session;
+        _creating = false;
+      });
+    }
+    await _loadInvite();
+  }
+
+  Future<void> _loadInvite() async {
+    final session = _session;
+    if (session == null || !session.isHost) return;
+    final result = await _invites.load(session: session, room: _deviceName);
+    if (mounted) setState(() => _invite = result);
+  }
+
+  Future<void> _joinTyped() async {
+    final parsed = BroadcastJoinCode.parse(_joinCode.text);
+    if (!parsed.ok) {
+      setState(() => _error = parsed.message);
+      return;
+    }
+    setState(() => _error = null);
+    if (parsed.kind == BroadcastJoinKind.wifi) {
+      setState(() => _useWifi = true);
+      await _joinWifi(parsed.address!, 'Anfitrión');
+      return;
+    }
+    if (parsed.kind == BroadcastJoinKind.liveLink) {
+      await _joinInvite(parsed.invite!);
+      return;
+    }
+    if (!await _ensureBluetooth()) return;
+    final devices = await BluetoothSyncService().getPairedDevices();
+    final name = parsed.bluetoothName!.toLowerCase();
+    PairedBluetoothDevice? host;
+    for (final device in devices) {
+      if (device.name.toLowerCase() == name) host = device;
+    }
+    if (host == null) {
+      setState(() => _error =
+          'No encontré "$parsed.bluetoothName" entre los dispositivos emparejados. Empareja primero en los ajustes del sistema.');
+      return;
+    }
+    setState(() => _useWifi = false);
+    await _joinBluetooth(host);
+  }
+
+  Future<void> _joinInvite(BroadcastInvite invite) async {
+    if (invite.transport == BroadcastTransport.wifi) {
+      final own = await WifiSyncService.localAddresses();
+      final best = pickHostAddress(invite.addresses, own);
+      final port = invite.port ?? WifiSyncService.liveServerPort;
+      setState(() => _useWifi = true);
+      await _joinWifi('$best:$port', invite.room);
+      return;
+    }
+    if (!supportsBluetoothSync) {
+      setState(() => _error =
+          'Este dispositivo no puede usar Bluetooth para transmitir.');
+      return;
+    }
+    if (!await _ensureBluetooth()) return;
+    final devices = await BluetoothSyncService().getPairedDevices();
+    final host = _findHost(invite, devices);
+    if (host == null) {
+      setState(() => _error =
+          'Para unirte por Bluetooth, primero empareja este dispositivo con '
+          '"${invite.bluetoothName ?? invite.room}" en los ajustes del sistema.');
+      return;
+    }
+    if (invite.bluetoothChannel != null) {
+      BluetoothSyncService.channelHints[host.address.toUpperCase()] =
+          invite.bluetoothChannel!;
+    }
+    setState(() => _useWifi = false);
+    await _joinBluetooth(host);
   }
 
   Future<void> _joinWifi(String address, String name) async {
@@ -155,7 +295,8 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
     } catch (e) {
       await session.stop();
       if (mounted) {
-        setState(() => _error = 'No se pudo unir al anfitrión.');
+        setState(() => _error =
+            'El anfitrión no respondió. Revisa el código y que el enlace siga abierto.');
       }
       return;
     }
@@ -310,9 +451,16 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
         ],
         const SizedBox(height: 20),
         FilledButton(
-          onPressed: _startHost,
-          child: const Text('Crear enlace'),
+          onPressed: _creating ? null : _startHost,
+          child: Text(_creating ? 'Creando enlace...' : 'Crear enlace'),
         ),
+        if (_error != null) ...[
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: _creating ? null : _startHost,
+            child: const Text('Reintentar'),
+          ),
+        ],
         const SizedBox(height: 8),
         OutlinedButton(
           onPressed: () {
@@ -327,6 +475,21 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
           icon: const Icon(Icons.qr_code_scanner),
           label: const Text('Unirme con QR'),
         ),
+        if (_guest) ...[
+          const SizedBox(height: 16),
+          TextField(
+            controller: _joinCode,
+            decoration: const InputDecoration(
+              labelText: 'Código o enlace',
+              hintText: '192.168.1.10:47820 o tkmusic://live...',
+            ),
+          ),
+          const SizedBox(height: 8),
+          FilledButton(
+            onPressed: _joinTyped,
+            child: const Text('Unirme con este código'),
+          ),
+        ],
         if (_guest && _useWifi) _WifiJoin(onJoin: _joinWifi),
         if (_guest && !_useWifi) ...[
           const SizedBox(height: 16),
@@ -357,13 +520,19 @@ class _BroadcastScreenState extends State<BroadcastScreen> {
             Text(session.statusMessage ?? 'Enlace abierto',
                 style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            const Text(
-              'Ya están enlazados. Puedes abrir otra app y tocar Transmitir, '
-              'o hacerlo desde aquí. No hace falta elegir una canción.',
+            Text(
+              session.connectedGuestCount > 0 ||
+                  (session.isGuest && session.isActive)
+                  ? 'Ya están enlazados. Puedes abrir otra app y tocar Transmitir, '
+                      'o hacerlo desde aquí. No hace falta elegir una canción.'
+                  : 'Falta que el otro dispositivo se una. Muéstrale el QR o el código.',
             ),
             if (session.isHost && session.hostingReady) ...[
               const SizedBox(height: 16),
-              _BroadcastQr(session: session, room: _deviceName),
+              BroadcastHostInvite(
+                result: _invite,
+                onRetry: _loadInvite,
+              ),
             ],
             const SizedBox(height: 16),
             Text('Dispositivos enlazados',
@@ -455,55 +624,70 @@ class _WifiJoinState extends State<_WifiJoin> {
   }
 }
 
-class _BroadcastQr extends StatelessWidget {
-  const _BroadcastQr({required this.session, required this.room});
+class BroadcastHostInvite extends StatelessWidget {
+  const BroadcastHostInvite({super.key, required this.result, required this.onRetry});
 
-  final BroadcastSession session;
-  final String room;
-
-  Future<BroadcastInvite?> _invite() async {
-    if (session.isWifi) {
-      final addresses = await WifiSyncService.localAddresses();
-      if (addresses.isEmpty) return null;
-      return BroadcastInvite(
-        transport: BroadcastTransport.wifi,
-        room: room,
-        addresses: addresses,
-        port: session.wifiPort ?? WifiSyncService.liveServerPort,
-      );
-    }
-    final local = await BluetoothSyncService(
-      serviceUuid: BluetoothSyncService.liveServiceUuid,
-      serviceName: 'tk_music_live',
-      windowsChannel: 23,
-    ).localAdapter();
-    if (local.name == null && local.address == null) return null;
-    return BroadcastInvite(
-      transport: BroadcastTransport.bluetooth,
-      room: room,
-      bluetoothName: local.name,
-      bluetoothAddress: local.address,
-      bluetoothChannel: local.channel ?? 23,
-    );
-  }
+  final BroadcastInviteResult? result;
+  final Future<void> Function() onRetry;
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<BroadcastInvite?>(
-      future: _invite(),
-      builder: (context, snapshot) {
-        final invite = snapshot.data;
-        if (invite == null) {
-          return const Text('Preparando el QR de Transmitir sonido...');
-        }
-        return Column(
+    final current = result;
+    if (current == null) {
+      return const Text('Preparando el QR y el código...');
+    }
+    if (!current.ok) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(current.message ?? 'No se pudo armar el QR.'),
+          TextButton(onPressed: onRetry, child: const Text('Reintentar')),
+        ],
+      );
+    }
+    final invite = current.invite!;
+    final bluetooth = invite.transport == BroadcastTransport.bluetooth;
+    return Column(
+      children: [
+        InviteQr(data: invite.encode(), size: 220),
+        const SizedBox(height: 12),
+        Text(
+          bluetooth ? 'Nombre Bluetooth' : 'Código para unirse',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        SelectableText(
+          current.joinCode ?? '',
+          key: const ValueKey('join-code'),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        if (bluetooth)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Android no deja leer la dirección Bluetooth de este teléfono. '
+              'El otro equipo tiene que estar emparejado con este nombre y '
+              'elegirlo en la lista, o escanear el QR.',
+            ),
+          ),
+        Wrap(
+          spacing: 8,
           children: [
-            QrImageView(data: invite.encode(), size: 180),
-            const SizedBox(height: 8),
-            const Text('Este QR es solo de Transmitir sonido.'),
+            TextButton(
+              onPressed: () => Clipboard.setData(
+                ClipboardData(text: current.joinCode ?? ''),
+              ),
+              child: const Text('Copiar código'),
+            ),
+            TextButton(
+              onPressed: () => Clipboard.setData(
+                ClipboardData(text: invite.encode()),
+              ),
+              child: const Text('Copiar enlace'),
+            ),
+            TextButton(onPressed: onRetry, child: const Text('Actualizar')),
           ],
-        );
-      },
+        ),
+      ],
     );
   }
 }

@@ -233,6 +233,25 @@ void main() {
     expect(BroadcastSession.active, isNull);
   });
 
+  test('si la pantalla retomó la sesión, apagar la burbuja no corta el enlace',
+      () async {
+    overlay.permissionState = OverlayPermission.granted;
+    await controller.setEnabled(true);
+    final session = BroadcastSession(
+      transport: _IdleTransport(),
+      localName: 'Sala',
+    );
+    await session.startHost();
+    session.hold();
+    session.reclaim();
+
+    await controller.setEnabled(false);
+
+    expect(session.isActive, isTrue);
+    expect(BroadcastSession.held, isNull);
+    await session.stop();
+  });
+
   test('arrastrar a la X oculta la burbuja y apaga el modo', () async {
     overlay.permissionState = OverlayPermission.granted;
     await controller.setEnabled(true);

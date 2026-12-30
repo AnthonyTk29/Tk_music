@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import 'package:tk_music/presentation/widgets/app_header.dart';
+import 'package:tk_music/presentation/widgets/invite_qr.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
 import 'package:tk_music/services/sync_invite.dart';
 import 'package:tk_music/services/wifi_sync_transport.dart';
@@ -80,7 +80,7 @@ class _SyncInviteCardState extends State<SyncInviteCard> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _QrBox(data: invite.encode(), size: 300),
+              InviteQr(data: invite.encode(), size: 300),
               const SizedBox(height: 16),
               _RoomLabel(room: invite.room, large: true),
               const SizedBox(height: 8),
@@ -156,7 +156,7 @@ class _SyncInviteCardState extends State<SyncInviteCard> {
             padding: const EdgeInsets.all(16),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final qr = _QrBox(data: invite.encode(), size: 150);
+                final qr = InviteQr(data: invite.encode(), size: 150);
                 if (constraints.maxWidth < 420) {
                   return Column(
                     children: [qr, const SizedBox(height: 12), details],
@@ -175,37 +175,6 @@ class _SyncInviteCardState extends State<SyncInviteCard> {
           ),
         );
       },
-    );
-  }
-}
-
-/// QR sobre fondo blanco: los lectores lo necesitan con buen contraste,
-/// aunque la app esté en tema oscuro.
-class _QrBox extends StatelessWidget {
-  const _QrBox({required this.data, required this.size});
-
-  final String data;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: QrImageView(
-        data: data,
-        size: size,
-        padding: EdgeInsets.zero,
-        backgroundColor: Colors.white,
-        errorCorrectionLevel: QrErrorCorrectLevel.M,
-        eyeStyle:
-            const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
-        dataModuleStyle: const QrDataModuleStyle(
-            dataModuleShape: QrDataModuleShape.square, color: Colors.black),
-      ),
     );
   }
 }

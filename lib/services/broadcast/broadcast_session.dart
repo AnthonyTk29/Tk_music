@@ -36,6 +36,9 @@ class BroadcastSession extends LiveLink {
   String? _hostAddress;
   String? _hostName;
   String? statusMessage;
+
+  /// Aviso que debe seguir visible después de cortar un enlace equivocado.
+  String? notice;
   bool hostingReady = false;
   int? wifiPort;
 
@@ -129,6 +132,11 @@ class BroadcastSession extends LiveLink {
     held = this;
   }
 
+  /// La pantalla volvió a abrirse: otra vez es la dueña de la sesión.
+  void reclaim() {
+    if (identical(held, this)) held = null;
+  }
+
   Future<void> stop() async {
     if (live?.transmitting == true) await live!.stopTransmit();
     live?.dispose();
@@ -209,9 +217,10 @@ class BroadcastSession extends LiveLink {
       return;
     }
     if (type == 'wrong_module') {
-      statusMessage = payload['module'] == 'sync'
+      notice = payload['module'] == 'sync'
           ? 'Ese anfitrión es de Sincronizar, no de Transmitir sonido.'
           : 'Ese anfitrión es de otro módulo.';
+      statusMessage = notice;
       notifyListeners();
       await stop();
       return;
