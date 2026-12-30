@@ -146,6 +146,9 @@ class _Sink implements LiveAudioSink {
 
   @override
   Future<int?> readPresentedFrames() async => null;
+
+  @override
+  Future<PlayTiming?> readTiming() async => null;
 }
 
 Future<void> _wait(Duration duration) => Future<void>.delayed(duration);
@@ -425,5 +428,33 @@ void main() {
     await hostLive.setDeviceDelay('guest-1', 40);
     await _wait(const Duration(milliseconds: 80));
     expect(guestLive.appliedManualDelayMs, 40);
+  });
+
+  test('al apagar Autosincronizar el valor guardado de -200 se muestra como -60',
+      () async {
+    final net = _Net('Bluetooth');
+    final host = BroadcastSession(
+        transport: net.endpoint(hosting: true), localName: 'Sala');
+    final guest = BroadcastSession(
+        transport: net.endpoint(hosting: false), localName: 'Infinix');
+    addTearDown(() async {
+      await guest.stop();
+      await host.stop();
+    });
+    await host.startHost();
+    await guest.join('guest-1', hostName: 'Sala');
+    await _wait(const Duration(milliseconds: 80));
+    final hostLive = _live(host, _Capture(), _Sink());
+    final guestLive = _live(guest, _Capture(), _Sink());
+    host.attachLive(hostLive);
+    guest.attachLive(guestLive);
+    await _wait(const Duration(milliseconds: 200));
+    await hostLive.refreshDevices();
+    await hostLive.setDeviceDelay('guest-1', -200);
+    expect(hostLive.delayFor('guest-1'), -200);
+    await hostLive.setAutoSync(false);
+    expect(hostLive.delayFor('guest-1'), -hostLive.manualAdvanceLimitMs);
+    await hostLive.setAutoSync(true);
+    expect(hostLive.delayFor('guest-1'), -200);
   });
 }

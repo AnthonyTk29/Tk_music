@@ -50,6 +50,10 @@ class Player {
   int OutputLatencyMs() const;
   // Cuadros que el dispositivo ya reprodujo, o -1.
   long long PlayedFrames() const;
+  long long StampQpc() const;
+  long long QpcFrequency() const;
+  bool ClockConfident() const;
+  int SampleRate() const;
 
  private:
   void Run();
@@ -62,6 +66,10 @@ class Player {
   std::vector<uint8_t> queue_;
   std::atomic<int> latency_ms_{-1};
   std::atomic<long long> played_frames_{-1};
+  std::atomic<long long> stamp_qpc_{0};
+  std::atomic<long long> qpc_frequency_{0};
+  std::atomic<bool> clock_confident_{false};
+  long long clock_baseline_ = -1;
 };
 
 }  // namespace live_audio

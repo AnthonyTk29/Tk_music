@@ -55,12 +55,13 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
     private var capturing = false
     private val pendingPcm = ArrayList<Byte>()
     private var track: AudioTrack? = null
-    private var framesWritten = 0
+    private var framesWritten = 0L
     private var volume = 1f
 
     private var bubble: View?
         get() = BubbleOverlayStore.bubble
         set(value) { BubbleOverlayStore.bubble = value }
+    private var lastNotice: String? = null
     private var panel: View?
         get() = BubbleOverlayStore.panel
         set(value) { BubbleOverlayStore.panel = value }
@@ -300,7 +301,7 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         val current = track ?: return
         current.write(pcm, 0, pcm.size)
         val channels = if (current.channelCount <= 0) 1 else current.channelCount
-        framesWritten += pcm.size / (2 * channels)
+        framesWritten += (pcm.size / (2 * channels)).toLong()
     }
 
     /// Latencia y posición reales del parlante. Si AudioTrack todavía no
@@ -308,18 +309,25 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
     private fun playTiming(): Map<String, Any?>? {
         val current = track ?: return null
         val stamp = android.media.AudioTimestamp()
-        val presented = if (current.getTimestamp(stamp)) {
-            stamp.framePosition.toInt()
+        val confident = current.getTimestamp(stamp)
+        val presented = if (confident) {
+            stamp.framePosition
         } else {
-            current.playbackHeadPosition
+            current.playbackHeadPosition.toLong()
         }
-        if (presented <= 0 && framesWritten <= 0) return null
+        if (presented <= 0L && framesWritten <= 0L) return null
         val rate = current.sampleRate
         if (rate <= 0) return null
-        val buffered = (framesWritten - presented).coerceAtLeast(0)
+        val buffered = (framesWritten - presented).coerceAtLeast(0L)
+        val monoNs = System.nanoTime()
         return mapOf(
-            "outputLatencyMs" to (buffered * 1000 / rate),
+            "outputLatencyMs" to (buffered * 1000 / rate).toInt(),
             "presentedFrames" to presented,
+            "sampleRate" to rate,
+            "confident" to confident,
+            "stampNs" to if (confident) stamp.nanoTime else monoNs,
+            "monoNs" to monoNs,
+            "wallMs" to System.currentTimeMillis(),
         )
     }
 
@@ -380,10 +388,15 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         val count = call.argument<Number>("receivingCount")?.toInt() ?: 0
         val listening = call.argument<Boolean>("listening") ?: false
         val listenText = call.argument<String>("listenText") ?: ""
-        BubbleForegroundService.updateText(
-            activity,
-            if (listenText.isNotEmpty()) listenText else "La burbuja está visible. Toca para abrir la app.",
-        )
+        val notice = if (listenText.isNotEmpty()) {
+            listenText
+        } else {
+            "La burbuja está visible. Toca para abrir la app."
+        }
+        if (notice != lastNotice) {
+            lastNotice = notice
+            BubbleForegroundService.updateText(activity, notice)
+        }
         main.post {
             ensureBubble(transmitting, count, listening)
             if (panelOpen) showPanel(call) else hidePanel()

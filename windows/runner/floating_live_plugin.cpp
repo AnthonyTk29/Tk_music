@@ -5,6 +5,8 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <windows.h>
+
 #include <memory>
 #include <mutex>
 #include <string>
@@ -135,7 +137,27 @@ class FloatingLivePlugin {
       } else {
         EncodableMap timing;
         if (latency >= 0) timing[EncodableValue("outputLatencyMs")] = EncodableValue(latency);
-        if (played >= 0) timing[EncodableValue("presentedFrames")] = EncodableValue(static_cast<int32_t>(played));
+        if (played >= 0) {
+          timing[EncodableValue("presentedFrames")] = EncodableValue(played);
+        }
+        timing[EncodableValue("sampleRate")] = EncodableValue(player_.SampleRate());
+        timing[EncodableValue("confident")] = EncodableValue(player_.ClockConfident());
+        const long long freq = player_.QpcFrequency();
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        if (freq > 0) {
+          timing[EncodableValue("stampNs")] =
+              EncodableValue(player_.StampQpc() * 1000000000LL / freq);
+          timing[EncodableValue("monoNs")] =
+              EncodableValue(now.QuadPart * 1000000000LL / freq);
+        }
+        FILETIME file_time{};
+        GetSystemTimeAsFileTime(&file_time);
+        ULARGE_INTEGER ticks{};
+        ticks.LowPart = file_time.dwLowDateTime;
+        ticks.HighPart = file_time.dwHighDateTime;
+        const long long wall_ms = static_cast<long long>(ticks.QuadPart / 10000ULL - 11644473600000ULL);
+        timing[EncodableValue("wallMs")] = EncodableValue(wall_ms);
         result->Success(EncodableValue(timing));
       }
     } else if (method == "overlayPermission") {

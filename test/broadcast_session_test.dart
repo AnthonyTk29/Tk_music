@@ -136,6 +136,9 @@ class _Sink implements LiveAudioSink {
 
   @override
   Future<int?> readPresentedFrames() async => null;
+
+  @override
+  Future<PlayTiming?> readTiming() async => null;
 }
 
 Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 80));

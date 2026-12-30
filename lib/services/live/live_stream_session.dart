@@ -11,6 +11,7 @@ import 'package:tk_music/domain/live/live_device.dart';
 import 'package:tk_music/domain/live/live_packet.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
 import 'package:tk_music/domain/live/live_sync_label.dart';
+import 'package:tk_music/domain/live/playout_clock.dart';
 import 'package:tk_music/domain/live/live_play_schedule.dart';
 import 'package:tk_music/domain/live/silence_detector.dart';
 import 'package:tk_music/domain/sync/clock_offset.dart';
@@ -79,7 +80,8 @@ class LiveStreamSession extends BubbleLiveSession {
   final _deviceOffset = <String, int>{};
   final _devicePlayoutError = <String, int>{};
   final _arrivedAt = <int, DateTime>{};
-  final _heard = <_HeardMark>[];
+  final _playout = PlayoutClock();
+  final _drift = DriftStepper();
   int _framesWritten = 0;
   int _outputLatencyMs = 0;
   int? _playoutErrorMs;
@@ -174,7 +176,11 @@ class LiveStreamSession extends BubbleLiveSession {
 
   int? offsetFor(String id) => _deviceOffset[id];
 
-  int delayFor(String id) => _deviceDelay[id] ?? 0;
+  int delayFor(String id) {
+    final saved = _deviceDelay[id] ?? 0;
+    if (autoSync) return saved;
+    return saved.clamp(-manualAdvanceLimitMs, 500);
+  }
 
   String get _sourceName {
     if (link.isGuest) {
@@ -432,6 +438,7 @@ class LiveStreamSession extends BubbleLiveSession {
     _incomingPackets = true;
     _incomingLevel = _levelOf(packet.pcm);
     _arrivedAt[packet.sequence] = _lastIncomingPacket!;
+    _arrivedAt.removeWhere((sequence, _) => sequence < packet.sequence - 32);
     _refreshListen();
     final lastStatus = _lastStatusSent;
     if (!_reportedPackets ||
@@ -439,7 +446,9 @@ class LiveStreamSession extends BubbleLiveSession {
         DateTime.now().difference(lastStatus) >= statusInterval) {
       unawaited(_sendStatus());
     }
+    final overflowBefore = jitter.droppedOverflow;
     jitter.push(packet);
+    if (jitter.droppedOverflow != overflowBefore) _playout.reset();
   }
 
   Future<void> _relay(Uint8List packet, {required String except}) async {
@@ -625,7 +634,9 @@ class LiveStreamSession extends BubbleLiveSession {
     await _sink.start(format);
     _playingLive = true;
     _framesWritten = 0;
-    _heard.clear();
+    _playout.reset();
+    _drift.reset();
+    _arrivedAt.clear();
     unawaited(_sampleTiming());
     _playTimer?.cancel();
     _playTimer = Timer.periodic(
@@ -664,6 +675,7 @@ class LiveStreamSession extends BubbleLiveSession {
       // Llegó tarde: se descarta para no atrasar lo que sigue.
       if (late > 60) {
         jitter.dropNext();
+        _playout.reset();
         return;
       }
     }
@@ -674,6 +686,7 @@ class LiveStreamSession extends BubbleLiveSession {
       case JitterPullKind.ready:
         _writeHeard(pull.pcm!, pull.captureMs);
       case JitterPullKind.missing:
+        _playout.reset();
         _writeHeard(silentPacket(format), null);
     }
   }
@@ -682,7 +695,7 @@ class LiveStreamSession extends BubbleLiveSession {
 
   LivePlaySchedule _schedule() => LivePlaySchedule(
         targetDelayMs: playoutDelayMs,
-        manualDelayMs: _manualDelayMs,
+        manualDelayMs: _manualDelayMs + _drift.trimMs,
         offsetMs: link.isHost ? 0 : (_smoother.appliedMs ?? _clock.offsetMs ?? 0),
         outputLatencyMs: _outputLatencyMs,
       );
@@ -692,6 +705,7 @@ class LiveStreamSession extends BubbleLiveSession {
     _playTimer = null;
     _playingLive = false;
     await _sink.stop();
+    _playout.reset();
     _refreshListen(force: true);
   }
 
@@ -714,6 +728,8 @@ class LiveStreamSession extends BubbleLiveSession {
     _incomingPackets = false;
     _incomingLevel = 0;
     await _sink.stop();
+    _playout.reset();
+    _arrivedAt.clear();
     _refreshListen(force: true);
   }
 
@@ -1083,9 +1099,10 @@ class LiveStreamSession extends BubbleLiveSession {
 
   /// Ajuste fino de un receptor. Solo lo usa quien transmite.
   Future<void> setDeviceDelay(String id, int delayMs) async {
-    final clamped = _clampManual(delayMs);
-    _deviceDelay[id] = clamped;
-    await _delays.write(id, clamped);
+    final saved = delayMs.clamp(-200, 500);
+    _deviceDelay[id] = saved;
+    final clamped = autoSync ? saved : saved.clamp(-manualAdvanceLimitMs, 500);
+    await _delays.write(id, saved);
     final streamId = _outgoingStreamId ?? '';
     final message = LiveProtocol.delayMessage(
       streamId: streamId,
@@ -1116,7 +1133,13 @@ class LiveStreamSession extends BubbleLiveSession {
       final host = link.hostAddress;
       if (host != null) await link.sendLiveControlTo(host, message);
     }
-    if (on) unawaited(_measureClock());
+    if (on) {
+      unawaited(_measureClock());
+    }
+    for (final device in selection.devices) {
+      final saved = _deviceDelay[device.id];
+      if (saved != null) unawaited(setDeviceDelay(device.id, saved));
+    }
     notifyListeners();
   }
 
@@ -1198,32 +1221,54 @@ class LiveStreamSession extends BubbleLiveSession {
   void _writeHeard(Uint8List pcm, int? captureMs) {
     final format = _wireFormat;
     final channels = format?.channels ?? 2;
-    _framesWritten += pcm.length ~/ (2 * channels);
+    final frames = pcm.length ~/ (2 * channels);
+    final start = _framesWritten;
+    _framesWritten += frames;
     if (captureMs != null && _hostEpochMs > 0) {
+      // La hora audible es la del horario, sin volver a sumar la latencia:
+      // el horario ya adelantó la escritura.
       final audible = _schedule().localPlayMs(_hostEpochMs + captureMs) +
           _outputLatencyMs;
-      _heard.add(_HeardMark(frameEnd: _framesWritten, audibleAtMs: audible));
-      if (_heard.length > 24) _heard.removeAt(0);
+      _playout.record(PlayoutMark(
+        frameStart: start,
+        frameEnd: _framesWritten,
+        audibleAtMs: audible,
+      ));
     }
     unawaited(_sink.write(pcm));
   }
 
   Future<void> _sampleTiming() async {
     if (!_playingLive || _disposed) return;
-    final latency = await _sink.readOutputLatencyMs();
-    if (latency != null && latency >= 0) _outputLatencyMs = latency;
-    final presented = await _sink.readPresentedFrames();
-    if (presented == null || _heard.isEmpty) {
+    final timing = await _sink.readTiming();
+    if (timing == null) {
       _playoutErrorMs = null;
       return;
     }
-    _HeardMark? mark;
-    for (final item in _heard) {
-      if (item.frameEnd <= presented) mark = item;
+    if (timing.outputLatencyMs != null && timing.outputLatencyMs! >= 0) {
+      _outputLatencyMs = timing.outputLatencyMs!;
     }
-    mark ??= _heard.first;
-    _playoutErrorMs =
-        DateTime.now().millisecondsSinceEpoch - mark.audibleAtMs;
+    if (!timing.confident ||
+        timing.stampNs == null ||
+        timing.monoNs == null ||
+        timing.wallMs == null) {
+      _playoutErrorMs = null;
+      return;
+    }
+    final stampWall = wallMsFromMonotonic(
+      stampNs: timing.stampNs!,
+      monoNs: timing.monoNs!,
+      wallMs: timing.wallMs!,
+    );
+    final sampleWall = DateTime.now().millisecondsSinceEpoch;
+    final error = _playout.errorMs(
+      framePosition: timing.framePosition,
+      stampWallMs: stampWall,
+      sampleWallMs: sampleWall,
+      sampleRate: timing.sampleRate,
+    );
+    _playoutErrorMs = error;
+    if (error != null && _autoSyncPlayback) _drift.apply(error);
   }
 
   int _levelOf(Uint8List pcm) {
@@ -1238,12 +1283,6 @@ class LiveStreamSession extends BubbleLiveSession {
     final rms = math.sqrt(sum / samples);
     return (rms * 140).clamp(0, 100).round();
   }
-}
-
-class _HeardMark {
-  const _HeardMark({required this.frameEnd, required this.audibleAtMs});
-  final int frameEnd;
-  final int audibleAtMs;
 }
 
 class _PeerReceive {

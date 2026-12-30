@@ -35,6 +35,32 @@ abstract class LiveAudioSink {
 
   /// Cuadros ya presentados por el parlante. `null` si no se puede medir.
   Future<int?> readPresentedFrames() async => null;
+
+  /// Marca emparejada del parlante. `null` si la plataforma no la entrega.
+  Future<PlayTiming?> readTiming() async => null;
+}
+
+/// Posición y hora del cuadro que está sonando.
+class PlayTiming {
+  const PlayTiming({
+    required this.framePosition,
+    required this.sampleRate,
+    required this.confident,
+    this.outputLatencyMs,
+    this.stampNs,
+    this.monoNs,
+    this.wallMs,
+  });
+
+  final int framePosition;
+  final int sampleRate;
+
+  /// `true` solo si la posición viene del reloj de presentación.
+  final bool confident;
+  final int? outputLatencyMs;
+  final int? stampNs;
+  final int? monoNs;
+  final int? wallMs;
 }
 
 /// Burbuja encima de otras apps. La implementación es nativa.
@@ -167,6 +193,9 @@ class SilentSink implements LiveAudioSink {
 
   @override
   Future<int?> readPresentedFrames() async => null;
+
+  @override
+  Future<PlayTiming?> readTiming() async => null;
 }
 
 class NoOverlay implements FloatingOverlay {

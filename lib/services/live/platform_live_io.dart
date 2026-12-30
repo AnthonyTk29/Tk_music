@@ -122,9 +122,27 @@ class _ChannelSink implements LiveAudioSink {
 
   @override
   Future<int?> readPresentedFrames() async {
+    final timing = await readTiming();
+    return timing?.framePosition;
+  }
+
+  @override
+  Future<PlayTiming?> readTiming() async {
     try {
       final raw = await _channel.invokeMethod<Map>('playTiming');
-      return (raw?['presentedFrames'] as num?)?.toInt();
+      if (raw == null) return null;
+      final frames = (raw['presentedFrames'] as num?)?.toInt();
+      final rate = (raw['sampleRate'] as num?)?.toInt();
+      if (frames == null || rate == null) return null;
+      return PlayTiming(
+        framePosition: frames,
+        sampleRate: rate,
+        confident: raw['confident'] == true,
+        outputLatencyMs: (raw['outputLatencyMs'] as num?)?.toInt(),
+        stampNs: (raw['stampNs'] as num?)?.toInt(),
+        monoNs: (raw['monoNs'] as num?)?.toInt(),
+        wallMs: (raw['wallMs'] as num?)?.toInt(),
+      );
     } catch (_) {
       return null;
     }

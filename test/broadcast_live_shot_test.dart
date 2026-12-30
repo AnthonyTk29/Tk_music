@@ -127,6 +127,8 @@ class _Sink implements LiveAudioSink {
   Future<int?> readOutputLatencyMs() async => null;
   @override
   Future<int?> readPresentedFrames() async => null;
+  @override
+  Future<PlayTiming?> readTiming() async => null;
 }
 
 Future<void> _save(WidgetTester tester, String name) async {

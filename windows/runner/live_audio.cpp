@@ -227,6 +227,14 @@ int Player::OutputLatencyMs() const { return latency_ms_.load(); }
 
 long long Player::PlayedFrames() const { return played_frames_.load(); }
 
+long long Player::StampQpc() const { return stamp_qpc_.load(); }
+
+long long Player::QpcFrequency() const { return qpc_frequency_.load(); }
+
+bool Player::ClockConfident() const { return clock_confident_.load(); }
+
+int Player::SampleRate() const { return sample_rate_; }
+
 void Player::Stop() {
   stop_ = true;
   if (thread_) {
@@ -273,6 +281,11 @@ void Player::Run() {
   UINT32 buffer_frames = 0;
   client->GetBufferSize(&buffer_frames);
   client->Start();
+  clock_baseline_ = -1;
+  clock_confident_ = false;
+  LARGE_INTEGER qpc_freq{};
+  QueryPerformanceFrequency(&qpc_freq);
+  qpc_frequency_ = qpc_freq.QuadPart;
   ComPtr<IAudioClock> clock;
   client->GetService(IID_PPV_ARGS(&clock));
 
@@ -285,10 +298,15 @@ void Player::Run() {
     }
     if (clock) {
       UINT64 position = 0;
+      UINT64 qpc = 0;
       UINT64 frequency = 0;
-      if (SUCCEEDED(clock->GetPosition(&position, nullptr)) &&
+      if (SUCCEEDED(clock->GetPosition(&position, &qpc)) &&
           SUCCEEDED(clock->GetFrequency(&frequency)) && frequency > 0) {
-        played_frames_ = static_cast<long long>(position * sample_rate_ / frequency);
+        if (clock_baseline_ < 0) clock_baseline_ = static_cast<long long>(position);
+        const long long delta = static_cast<long long>(position) - clock_baseline_;
+        played_frames_ = delta * sample_rate_ / static_cast<long long>(frequency);
+        stamp_qpc_ = static_cast<long long>(qpc);
+        clock_confident_ = true;
       }
     }
     const UINT32 free_frames = buffer_frames - padding;
