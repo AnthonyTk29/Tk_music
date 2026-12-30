@@ -74,7 +74,9 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
     if (held.heldForBubble && held.engine != null) {
       _engine.dispose();
       _engine = held.engine!;
-      _live = held.live;
+      _live = held.live is LiveStreamSession
+          ? held.live as LiveStreamSession
+          : null;
     }
     unawaited(_loadDeviceName());
   }
@@ -87,13 +89,9 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
       engine: _engine,
       capture: io.capture,
       sink: io.sink,
-      overlay: io.overlay,
       localName: _deviceName,
     );
     PartySession.instance.attach(_engine, _live!);
-    if (FloatingModeSettings.instance.enabled) {
-      unawaited(_live!.setMode(true));
-    }
   }
 
   /// Cómo lo ven los demás (lista de anfitriones, reacciones).

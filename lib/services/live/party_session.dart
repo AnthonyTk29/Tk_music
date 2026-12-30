@@ -11,12 +11,12 @@ class PartySession extends ChangeNotifier {
   static final instance = PartySession._();
 
   PartySyncEngine? engine;
-  LiveStreamSession? live;
+  BubbleLiveSession? live;
 
   /// La pantalla deja la sesión acá cuando el modo flotante la mantiene.
   bool heldForBubble = false;
 
-  void attach(PartySyncEngine engine, LiveStreamSession live) {
+  void attach(PartySyncEngine engine, BubbleLiveSession live) {
     this.engine = engine;
     this.live = live;
     notifyListeners();
@@ -34,7 +34,7 @@ class PartySession extends ChangeNotifier {
     final currentEngine = engine;
     live = null;
     engine = null;
-    currentLive?.dispose();
+    if (currentLive is LiveStreamSession) currentLive.dispose();
     if (currentEngine != null) {
       await currentEngine.stop();
       currentEngine.dispose();

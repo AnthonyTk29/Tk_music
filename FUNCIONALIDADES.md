@@ -298,12 +298,15 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - **Reconectar** si se corta la conexión, sin volver a bajar lo que ya tenía.
 
 **Burbuja flotante y sonido en vivo**
-- En **Ajustes → Modo flotante** se prende una burbuja, como las de Messenger, que queda encima de otras apps (Android) o de otras ventanas (Windows).
-- Con una sesión de **Sincronizar** abierta, la burbuja captura **lo que el equipo está reproduciendo** (un video, otra app de música) y lo manda en vivo solo a los dispositivos que elijas. No usa el micrófono.
+- En **Ajustes → Modo flotante** se prende una burbuja, como las de Messenger, que queda encima de otras apps (Android) o de otras ventanas (Windows). No hace falta una sesión de Sincronizar para verla.
+- Si falta el permiso **Mostrar sobre otras apps**, la app lo explica y abre esa pantalla de Android. Al volver, comprueba el permiso y muestra la burbuja. Si no se concede, Ajustes lo indica y ofrece reintentar.
+- La burbuja sigue visible al minimizar la app y, en Android, al quitarla de recientes, hasta arrastrarla a la X o apagar el modo. Si al quitarla de recientes no se puede conservar la sesión, la burbuja queda en reposo y al tocarla se reabre TK Music.
+- Sin sesión o sin dispositivos, el panel dice que no hay dispositivos conectados y muestra **Conectar dispositivos**, que abre Sincronizar. Transmitir queda deshabilitado hasta tener al menos uno.
+- Con una sesión de **Sincronizar** abierta, la burbuja captura **lo que el equipo está reproduciendo** (un video, otra app de música) y lo manda en vivo solo a los dispositivos que elijas. No usa el micrófono. Salir de Sincronizar con el modo activo conserva la sesión.
 - Al tocarla se abre un panel con los dispositivos conectados, un interruptor y el volumen de cada uno, y el botón **Transmitir** / **Detener**.
 - Mientras transmite, la burbuja muestra un anillo que gira y la cantidad de dispositivos que reciben el sonido. En reposo el anillo no gira. Se detiene al ocultar la burbuja o apagar la pantalla, y no gira si en Android están desactivadas las animaciones.
 - En Android, arrastrarla a la **X** de abajo la oculta y apaga el modo. En Windows, el clic derecho tiene **Abrir panel**, **Detener transmisión** y **Ocultar burbuja**.
-- Hace falta **Android 10 o superior**. Android pide compartir la pantalla en cada transmisión: es el permiso del sistema para capturar el audio de reproducción, no una grabación de la pantalla para guardarla. También hace falta **Mostrar sobre otras apps**.
+- La burbuja se puede mostrar antes de Android 10. Transmitir el sonido del teléfono necesita **Android 10 o superior**; en un equipo anterior el panel lo explica y no falla. Android pide compartir la pantalla en cada transmisión: es el permiso del sistema para capturar el audio de reproducción, no una grabación de la pantalla para guardarla. También hace falta **Mostrar sobre otras apps**.
 - Algunas apps no dejan capturar lo que reproducen y entregan silencio. Si el silencio dura, la app lo avisa. Que YouTube lo permita en un teléfono concreto hay que probarlo en ese equipo: no está confirmado.
 - En Windows la fuente es el sonido de la PC (loopback). La grabación de la mezcla del Modo DJ sigue igual, a un WAV.
 - El audio viaja por la misma sesión (Wi-Fi o Bluetooth) y **solo a los dispositivos elegidos**. Una versión anterior de TK Music ignora el vivo y sigue sincronizando canciones como siempre.

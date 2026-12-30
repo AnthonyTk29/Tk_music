@@ -31,6 +31,8 @@ HWND g_bubble = nullptr;
 HWND g_panel = nullptr;
 FloatingBubble::ActionFn g_action;
 bool g_transmitting = false;
+bool g_can_transmit = false;
+bool g_show_connect = false;
 bool g_panel_open = false;
 int g_count = 0;
 std::wstring g_source = L"Sonido de la PC";
@@ -78,6 +80,8 @@ void Emit(const std::string& type, const std::string& id = "", bool enabled = fa
 
 void ReadSnapshot(const BubbleSnapshot& snapshot) {
   g_transmitting = snapshot.transmitting;
+  g_can_transmit = snapshot.can_transmit;
+  g_show_connect = snapshot.show_connect;
   g_panel_open = snapshot.panel_open;
   g_count = snapshot.receiving_count;
   g_source = Utf8ToWide(snapshot.source_label.empty() ? "Sonido de la PC" : snapshot.source_label);
@@ -234,7 +238,8 @@ void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float 
 }
 
 int PanelHeight() {
-  return Scale(168) + static_cast<int>(g_devices.size()) * Scale(78);
+  const int connect = g_devices.empty() ? Scale(72) : 0;
+  return Scale(168) + connect + static_cast<int>(g_devices.size()) * Scale(78);
 }
 
 void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
@@ -266,6 +271,23 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   graphics.DrawString(header, -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, Scale(68) * 1.0f), &muted);
 
   int y = Scale(90);
+  if (g_show_connect) {
+    graphics.DrawString(L"No hay dispositivos conectados.", -1, &body,
+                        Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
+    y += Scale(24);
+    Gdiplus::GraphicsPath connect;
+    AddRoundRect(connect, Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(34) * 1.0f,
+                 Scale(10) * 1.0f);
+    Gdiplus::SolidBrush connect_brush(Gdiplus::Color(255, 47, 127, 255));
+    graphics.FillPath(&connect_brush, &connect);
+    Gdiplus::StringFormat connect_center;
+    connect_center.SetAlignment(Gdiplus::StringAlignmentCenter);
+    connect_center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
+    graphics.DrawString(L"Conectar dispositivos", -1, &body,
+                        Gdiplus::RectF(Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(34) * 1.0f),
+                        &connect_center, &white);
+    y += Scale(46);
+  }
   for (const auto& device : g_devices) {
     Gdiplus::GraphicsPath row;
     AddRoundRect(row, Scale(12) * 1.0f, y * 1.0f, width - Scale(24) * 1.0f, Scale(70) * 1.0f, Scale(12) * 1.0f);
@@ -316,7 +338,11 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   Gdiplus::GraphicsPath button;
   AddRoundRect(button, Scale(16) * 1.0f, height - Scale(52) * 1.0f, width - Scale(32) * 1.0f, Scale(36) * 1.0f,
                Scale(10) * 1.0f);
-  Gdiplus::SolidBrush button_brush(g_transmitting ? Gdiplus::Color(255, 220, 64, 72) : Gdiplus::Color(255, 47, 127, 255));
+  const bool transmit_enabled = g_transmitting || g_can_transmit;
+  Gdiplus::SolidBrush button_brush(
+      g_transmitting ? Gdiplus::Color(255, 220, 64, 72)
+                     : (transmit_enabled ? Gdiplus::Color(255, 47, 127, 255)
+                                         : Gdiplus::Color(255, 49, 64, 92)));
   graphics.FillPath(&button_brush, &button);
   const wchar_t* button_text = g_transmitting ? L"Detener transmisión" : L"Transmitir";
   Gdiplus::StringFormat center;
@@ -379,10 +405,18 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         return 0;
       }
       if (y >= rect.bottom - Scale(52)) {
-        Emit("transmit");
+        if (g_transmitting || g_can_transmit) Emit("transmit");
         return 0;
       }
       int row_y = Scale(90);
+      if (g_show_connect) {
+        const int connect_top = Scale(114);
+        if (y >= connect_top && y < connect_top + Scale(34)) {
+          Emit("connect");
+          return 0;
+        }
+        row_y = Scale(160);
+      }
       for (const auto& device : g_devices) {
         if (y >= row_y && y < row_y + Scale(70)) {
           if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.supports_live) {

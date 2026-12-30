@@ -149,6 +149,7 @@ class FloatingLivePlugin {
     snapshot.transmitting = flag("transmitting", false);
     snapshot.panel_open = flag("panelOpen", false);
     snapshot.can_transmit = flag("canTransmit", false);
+    snapshot.show_connect = flag("showConnect", false);
     auto it = map.find(EncodableValue("receivingCount"));
     if (it != map.end()) {
       if (const auto* value = std::get_if<int32_t>(&it->second)) snapshot.receiving_count = *value;

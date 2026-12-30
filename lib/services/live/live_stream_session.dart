@@ -12,32 +12,41 @@ import 'package:tk_music/domain/live/live_packet.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
 import 'package:tk_music/domain/live/silence_detector.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
-import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/party_sync_engine.dart';
 
 import 'live_audio_io.dart';
 import 'pcm_frames.dart';
+
+/// Lo que la burbuja necesita de una sesión de vivo, sin conocer el motor.
+abstract class BubbleLiveSession extends ChangeNotifier {
+  LiveDeviceSelection get selection;
+  bool get transmitting;
+  String? get statusMessage;
+  String get sourceLabel;
+
+  Future<void> refreshDevices();
+  Future<void> setDeviceEnabled(String id, bool enabled);
+  Future<void> setDeviceVolume(String id, int volume);
+  Future<void> startTransmit();
+  Future<void> stopTransmit();
+}
 
 /// Sesión de audio en vivo encima de una sesión de "Sincronizar".
 ///
 /// Reusa la conexión, la lista de invitados y el ajuste de latencia. El
 /// audio solo sale hacia los dispositivos que el usuario dejó prendidos y
 /// que anunciaron el protocolo de vivo.
-class LiveStreamSession extends ChangeNotifier {
+class LiveStreamSession extends BubbleLiveSession {
   LiveStreamSession({
     required this.engine,
     required SystemAudioCapture capture,
     required LiveAudioSink sink,
-    required FloatingOverlay overlay,
     this.localName = 'Este dispositivo',
   })  : _capture = capture,
-        _sink = sink,
-        _overlay = overlay {
+        _sink = sink {
     engine.onLiveFrame = _onLiveFrame;
     engine.onLiveControl = _onLiveControl;
     engine.addListener(_onEngine);
-    _overlaySub = _overlay.actions.listen(_onOverlayAction);
-    FloatingModeSettings.instance.addListener(_onModeChanged);
     unawaited(_announce());
   }
 
@@ -45,18 +54,18 @@ class LiveStreamSession extends ChangeNotifier {
   final String localName;
   final SystemAudioCapture _capture;
   final LiveAudioSink _sink;
-  final FloatingOverlay _overlay;
 
   final bubble = FloatingBubbleState();
+  @override
   final selection = LiveDeviceSelection();
   final jitter = JitterBuffer();
   final silence = SilenceDetector();
 
+  @override
   String? statusMessage;
   String? captureError;
   bool silenceWarning = false;
 
-  StreamSubscription<OverlayAction>? _overlaySub;
   StreamSubscription<Uint8List>? _captureSub;
   Timer? _playTimer;
   PcmFramer? _framer;
@@ -71,6 +80,7 @@ class LiveStreamSession extends ChangeNotifier {
   final Set<String> _livePeers = {};
   List<({String id, String name, bool live})> _roster = const [];
 
+  @override
   bool get transmitting => _outgoingStreamId != null;
   bool get receiving => _incomingStreamId != null;
 
@@ -78,6 +88,7 @@ class LiveStreamSession extends ChangeNotifier {
       ? LiveDelayEstimate.wifi(buffer: jitter)
       : LiveDelayEstimate.bluetooth(buffer: jitter);
 
+  @override
   String get sourceLabel =>
       engine.transportLabel == 'Bluetooth' ? 'Sonido del teléfono' : _sourceForPlatform();
 
@@ -88,54 +99,25 @@ class LiveStreamSession extends ChangeNotifier {
         : 'Sonido del teléfono';
   }
 
-  Future<void> setMode(bool enabled) async {
-    await FloatingModeSettings.instance.setEnabled(enabled);
-    if (!enabled) {
-      await stopTransmit();
-      bubble.setMode(false);
-      await _overlay.hide();
-    } else {
-      bubble.setMode(true);
-      final permission = await _overlay.permission();
-      if (permission != OverlayPermission.granted) {
-        await _overlay.requestPermission();
-        statusMessage =
-            'Para ver la burbuja encima de otras apps, permití "Mostrar sobre otras apps".';
-      }
-      await _refreshOverlay();
-    }
-    notifyListeners();
-  }
-
-  /// Arrastrar la burbuja a la X: oculta y apaga el modo.
-  Future<void> dismissByDrag() async {
-    if (!bubble.dismissByDrag()) return;
-    await stopTransmit();
-    await FloatingModeSettings.instance.setEnabled(false);
-    await _overlay.hide();
-    notifyListeners();
-  }
-
   Future<void> openPanel() async {
     bubble.openPanel();
     await _refreshDevices();
-    await _refreshOverlay();
     notifyListeners();
   }
 
   Future<void> closePanel() async {
     bubble.closePanel();
-    await _refreshOverlay();
     notifyListeners();
   }
 
+  @override
   Future<void> setDeviceEnabled(String id, bool enabled) async {
     selection.setEnabled(id, enabled);
     await _publishTargets();
-    await _refreshOverlay();
     notifyListeners();
   }
 
+  @override
   Future<void> setDeviceVolume(String id, int volume) async {
     selection.setVolume(id, volume);
     final streamId = _outgoingStreamId;
@@ -145,12 +127,12 @@ class LiveStreamSession extends ChangeNotifier {
         volume: selection[id]?.volume ?? volume,
       ));
     }
-    await _refreshOverlay();
     notifyListeners();
   }
 
   /// Empieza a capturar y mandar. Pide consentimiento en la plataforma
   /// (Android muestra el diálogo de captura de pantalla).
+  @override
   Future<void> startTransmit() async {
     if (transmitting) return;
     captureError = null;
@@ -160,9 +142,8 @@ class LiveStreamSession extends ChangeNotifier {
     if (selection.receivingCount == 0) {
       statusMessage = selection.connectedCount == 0
           ? 'No hay otros dispositivos conectados.'
-          : 'Elegí al menos un dispositivo que pueda recibir el vivo.';
+          : 'Elige al menos un dispositivo que pueda recibir el vivo.';
       notifyListeners();
-      await _refreshOverlay();
       return;
     }
 
@@ -171,7 +152,6 @@ class LiveStreamSession extends ChangeNotifier {
       captureError = started.error;
       statusMessage = started.error;
       notifyListeners();
-      await _refreshOverlay();
       return;
     }
 
@@ -206,9 +186,9 @@ class LiveStreamSession extends ChangeNotifier {
     bubble.startTransmitting();
     statusMessage = null;
     notifyListeners();
-    await _refreshOverlay();
   }
 
+  @override
   Future<void> stopTransmit() async {
     final streamId = _outgoingStreamId;
     _outgoingStreamId = null;
@@ -225,8 +205,7 @@ class LiveStreamSession extends ChangeNotifier {
     }
     bubble.stopTransmitting();
     if (!_disposed) notifyListeners();
-    await _refreshOverlay();
-  }
+      }
 
   void _onCaptured(Uint8List chunk) {
     final framer = _framer;
@@ -239,8 +218,7 @@ class LiveStreamSession extends ChangeNotifier {
         statusMessage =
             'No llega sonido. Algunas apps no dejan capturar lo que reproducen.';
         notifyListeners();
-        unawaited(_refreshOverlay());
-      } else if (silenceWarning && !silence.isSilent) {
+        } else if (silenceWarning && !silence.isSilent) {
         silenceWarning = false;
         statusMessage = null;
         notifyListeners();
@@ -485,6 +463,9 @@ class LiveStreamSession extends ChangeNotifier {
     }
   }
 
+  @override
+  Future<void> refreshDevices() => _refreshDevices();
+
   Future<void> _refreshDevices() async {
     final connected = <LiveDevice>[];
     if (engine.isHost) {
@@ -525,7 +506,6 @@ class LiveStreamSession extends ChangeNotifier {
       unawaited(_stopReceiving());
       _seenGuests = -1;
       _seenStatus = engine.status;
-      unawaited(_refreshOverlay());
       return;
     }
     final guests = engine.connectedGuestCount;
@@ -535,14 +515,7 @@ class LiveStreamSession extends ChangeNotifier {
       unawaited(_announce());
       unawaited(_refreshDevices());
       if (engine.isHost) unawaited(_sendRoster());
-      unawaited(_refreshOverlay());
     }
-  }
-
-  void _onModeChanged() {
-    final enabled = FloatingModeSettings.instance.enabled;
-    if (enabled == bubble.modeEnabled) return;
-    unawaited(setMode(enabled));
   }
 
   Future<void> _publishTargets() async {
@@ -604,83 +577,16 @@ class LiveStreamSession extends ChangeNotifier {
     });
   }
 
-  Future<void> _refreshOverlay() async {
-    if (!bubble.visible) {
-      await _overlay.hide();
-      return;
-    }
-    final permission = await _overlay.permission();
-    if (permission != OverlayPermission.granted) return;
-    await _overlay.show(OverlaySnapshot(
-      transmitting: transmitting,
-      panelOpen: bubble.panelOpen,
-      receivingCount: selection.receivingCount,
-      sourceLabel: sourceLabel,
-      devices: [
-        for (final device in selection.devices)
-          OverlayDevice(
-            id: device.id,
-            name: device.name,
-            enabled: device.enabled,
-            volume: device.volume,
-            supportsLive: device.supportsLive,
-            connected: device.connected,
-          ),
-      ],
-      status: statusMessage ??
-          (selection.connectedCount == 0
-              ? 'Conectá otros dispositivos en Sincronizar.'
-              : ''),
-      canTransmit: selection.receivingCount > 0,
-    ));
-  }
-
-  void _onOverlayAction(OverlayAction action) {
-    switch (action.type) {
-      case 'tap':
-        if (bubble.panelOpen) {
-          unawaited(closePanel());
-        } else {
-          unawaited(openPanel());
-        }
-      case 'closePanel':
-        unawaited(closePanel());
-      case 'toggle':
-        final id = action.payload['id'] as String?;
-        final enabled = action.payload['enabled'] == true;
-        if (id != null) unawaited(setDeviceEnabled(id, enabled));
-      case 'volume':
-        final id = action.payload['id'] as String?;
-        final volume = (action.payload['volume'] as num?)?.toInt();
-        if (id != null && volume != null) unawaited(setDeviceVolume(id, volume));
-      case 'transmit':
-        if (transmitting) {
-          unawaited(stopTransmit());
-        } else {
-          unawaited(startTransmit());
-        }
-      case 'stop':
-        unawaited(stopTransmit());
-      case 'dismiss':
-        unawaited(dismissByDrag());
-      case 'hide':
-        unawaited(setMode(false));
-    }
-  }
-
   @override
   void dispose() {
     _disposed = true;
     engine.onLiveFrame = null;
     engine.onLiveControl = null;
     engine.removeListener(_onEngine);
-    _overlaySub?.cancel();
     _captureSub?.cancel();
     _playTimer?.cancel();
-    FloatingModeSettings.instance.removeListener(_onModeChanged);
     unawaited(_capture.stop());
     unawaited(_sink.stop());
-    unawaited(_overlay.hide());
     super.dispose();
   }
 }

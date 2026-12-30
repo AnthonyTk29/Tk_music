@@ -22,9 +22,12 @@ import 'package:tk_music/presentation/providers/song_provider.dart';
 import 'package:tk_music/presentation/pages/music_player_screen.dart';
 import 'package:tk_music/presentation/pages/profile_picker_screen.dart';
 import 'package:tk_music/presentation/pages/request_permission_screen.dart';
+import 'package:tk_music/presentation/pages/party_sync_screen.dart';
 import 'package:tk_music/presentation/pages/splash_screen.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
+import 'package:tk_music/services/live/floating_bubble_controller.dart';
+import 'package:tk_music/services/live/platform_live_io.dart';
 import 'package:tk_music/services/playback_settings.dart';
 import 'package:tk_music/services/tag_overrides_store.dart';
 import 'package:tk_music/services/track_features_store.dart';
@@ -135,6 +138,11 @@ Future<void> _runMain() async {
     WaveformLoader.instance.start(audioHandler);
   }
 
+  // La burbuja no espera a una pantalla: si el modo quedó prendido, vuelve
+  // a aparecer al abrir la app.
+  final liveIo = createLiveIo();
+  await FloatingBubbleController(overlay: liveIo.overlay).start();
+
   final permissionProvider = PermissionProvider();
   final songProvider = SongProvider();
   final profileProvider = ProfileProvider();
@@ -195,14 +203,26 @@ class _AppShellState extends State<_AppShell> {
   bool _checked = false;
   bool _splashDone = false;
 
+  StreamSubscription<void>? _connectSub;
+
   @override
   void initState() {
     super.initState();
+    _connectSub = FloatingBubbleController.instance?.connectRequests.stream.listen((_) {
+      final nav = ErrorReporter.instance.navigatorKey.currentState;
+      nav?.push(MaterialPageRoute<void>(builder: (_) => const PartySyncScreen()));
+    });
     // Tiempo fijo para que el logo se alcance a ver; la inicialización real
     // (permisos, perfil, biblioteca) ya corre en paralelo desde main().
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _splashDone = true);
     });
+  }
+
+  @override
+  void dispose() {
+    _connectSub?.cancel();
+    super.dispose();
   }
 
   // dependOnInheritedWidgetOfExactType (usado dentro de AppProviders.permissionOf)

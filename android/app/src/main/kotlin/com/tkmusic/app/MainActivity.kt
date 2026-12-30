@@ -306,7 +306,7 @@ class MainActivity : AudioServiceFragmentActivity() {
 
     override fun onDestroy() {
         bluetoothSyncBridge.shutdown()
-        floatingLiveBridge.shutdown()
+        floatingLiveBridge.detachFromActivity()
         analysisExecutor.shutdownNow()
         waveformExecutor.shutdownNow()
         spectrumExecutor.shutdownNow()

@@ -21,6 +21,7 @@ class LivePanelView(
     private val onVolume: (String, Int) -> Unit,
     private val onTransmit: () -> Unit,
     private val onClose: () -> Unit,
+    private val onConnect: () -> Unit = {},
 ) : LinearLayout(context) {
 
     init {
@@ -40,11 +41,22 @@ class LivePanelView(
         sourceLabel: String,
         status: String,
         devices: List<Map<String, Any?>>,
+        canTransmit: Boolean = receivingCount > 0,
+        showConnect: Boolean = devices.none { it["connected"] != false },
     ) {
         removeAllViews()
         addView(header())
         addView(sourceRow(sourceLabel))
         addView(section("DISPOSITIVOS CONECTADOS · ${devices.count { it["connected"] != false }}"))
+        if (showConnect) {
+            addView(TextView(context).apply {
+                text = "No hay dispositivos conectados."
+                setTextColor(Color.parseColor("#D5DCEC"))
+                textSize = 13f
+                setPadding(0, dp(8), 0, dp(8))
+            })
+            addView(connectButton())
+        }
         for (device in devices) addView(deviceRow(device))
         if (status.isNotEmpty()) {
             addView(TextView(context).apply {
@@ -54,7 +66,7 @@ class LivePanelView(
                 setPadding(0, dp(8), 0, 0)
             })
         }
-        addView(transmitButton(transmitting, receivingCount))
+        addView(transmitButton(transmitting, receivingCount, canTransmit))
         addView(TextView(context).apply {
             text = "Mientras transmite, este botón cambia a Detener"
             setTextColor(Color.parseColor("#8E9BB3"))
@@ -209,21 +221,43 @@ class LivePanelView(
         return row
     }
 
-    private fun transmitButton(transmitting: Boolean, count: Int) = TextView(context).apply {
-        text = if (transmitting) "Detener" else "Transmitir a $count dispositivos"
+    private fun connectButton() = TextView(context).apply {
+        text = "Conectar dispositivos"
         setTextColor(Color.WHITE)
+        textSize = 15f
+        gravity = Gravity.CENTER
+        setPadding(0, dp(12), 0, dp(12))
+        background = GradientDrawable().apply {
+            cornerRadius = dp(22).toFloat()
+            setColor(Color.parseColor("#2F7FFF"))
+        }
+        layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        }
+        setOnClickListener { onConnect() }
+    }
+
+    private fun transmitButton(transmitting: Boolean, count: Int, canTransmit: Boolean) = TextView(context).apply {
+        val enabled = transmitting || canTransmit
+        text = if (transmitting) "Detener" else "Transmitir a $count dispositivos"
+        setTextColor(if (enabled) Color.WHITE else Color.parseColor("#8E9BB3"))
         textSize = 16f
         gravity = Gravity.CENTER
         setPadding(0, dp(14), 0, dp(14))
         background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            if (transmitting) intArrayOf(Color.parseColor("#DC4048"), Color.parseColor("#B4232C"))
-            else intArrayOf(Color.parseColor("#3FD3FF"), Color.parseColor("#2F7FFF")),
+            when {
+                transmitting -> intArrayOf(Color.parseColor("#DC4048"), Color.parseColor("#B4232C"))
+                enabled -> intArrayOf(Color.parseColor("#3FD3FF"), Color.parseColor("#2F7FFF"))
+                else -> intArrayOf(Color.parseColor("#31405C"), Color.parseColor("#31405C"))
+            },
         ).apply { cornerRadius = dp(24).toFloat() }
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(14)
         }
-        setOnClickListener { onTransmit() }
+        isEnabled = enabled
+        setOnClickListener { if (enabled) onTransmit() }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

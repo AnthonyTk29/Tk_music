@@ -154,6 +154,7 @@ class _ChannelOverlay implements FloatingOverlay {
         'sourceLabel': snapshot.sourceLabel,
         'status': snapshot.status,
         'canTransmit': snapshot.canTransmit,
+        'showConnect': snapshot.showConnect,
         'devices': [
           for (final device in snapshot.devices)
             {
@@ -173,6 +174,13 @@ class _ChannelOverlay implements FloatingOverlay {
   Future<void> hide() async {
     try {
       await _channel.invokeMethod('overlayHide');
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> prepareToStayVisible() async {
+    try {
+      await _channel.invokeMethod('overlayKeepAlive');
     } catch (_) {}
   }
 }

@@ -39,6 +39,10 @@ abstract class FloatingOverlay {
   Future<void> requestPermission();
   Future<void> show(OverlaySnapshot snapshot);
   Future<void> hide();
+
+  /// Pide lo necesario para que la burbuja siga visible al minimizar
+  /// o al quitar la app de recientes (servicio y notificación).
+  Future<void> prepareToStayVisible() async {}
 }
 
 enum OverlayPermission { granted, denied, unavailable }
@@ -59,6 +63,7 @@ class OverlaySnapshot {
     required this.devices,
     required this.status,
     required this.canTransmit,
+    this.showConnect = false,
   });
 
   final bool transmitting;
@@ -68,6 +73,9 @@ class OverlaySnapshot {
   final List<OverlayDevice> devices;
   final String status;
   final bool canTransmit;
+
+  /// Sin dispositivos: el panel muestra "Conectar dispositivos".
+  final bool showConnect;
 }
 
 class OverlayDevice {
@@ -132,4 +140,7 @@ class NoOverlay implements FloatingOverlay {
 
   @override
   Future<void> show(OverlaySnapshot snapshot) async {}
+
+  @override
+  Future<void> prepareToStayVisible() async {}
 }

@@ -23,6 +23,7 @@ struct BubbleSnapshot {
   std::string source_label = "Sonido de la PC";
   std::string status;
   bool can_transmit = false;
+  bool show_connect = false;
   std::vector<BubbleDevice> devices;
 };
 

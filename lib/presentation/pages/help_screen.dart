@@ -163,12 +163,14 @@ class HelpScreen extends StatelessWidget {
                 'Bluetooth), en "Sincronía" se sube su retraso hasta que '
                 'suene junto con los demás. '
                 'Con el Modo flotante (Ajustes) aparece una burbuja encima '
-                'de otras apps o ventanas: tocala, elegí los dispositivos y '
-                'transmití lo que está sonando en este equipo. No usa el '
-                'micrófono. En Android hace falta Android 10 o superior, '
-                'permitir "Mostrar sobre otras apps" y aceptar el aviso de '
-                'captura en cada transmisión. Algunas apps entregan silencio: '
-                'si pasa, la burbuja lo avisa.',
+                'de otras apps o ventanas, aunque no haya una sesión abierta. '
+                'Tócala, elige los dispositivos y transmite lo que está '
+                'sonando en este equipo. No usa el micrófono. Si no hay '
+                'dispositivos conectados, el panel muestra "Conectar '
+                'dispositivos". En Android hace falta permitir "Mostrar '
+                'sobre otras apps". Para transmitir hace falta Android 10 o '
+                'superior y aceptar el aviso de captura en cada transmisión. '
+                'Algunas apps entregan silencio: si pasa, la burbuja lo avisa.',
           ),
           const _HelpSection(
             icon: Icons.equalizer,

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/presentation/widgets/app_header.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
+import 'package:tk_music/services/live/floating_bubble_controller.dart';
 import 'package:tk_music/services/playback_settings.dart';
 
 /// Ajustes de cómo suena y se ve la reproducción.
@@ -13,6 +16,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final settings = PlaybackSettings.instance;
     final floating = FloatingModeSettings.instance;
+    final bubble = FloatingBubbleController.instance;
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -22,6 +26,8 @@ class SettingsScreen extends StatelessWidget {
         listenable: settings,
         builder: (context, _) => ListenableBuilder(
           listenable: floating,
+          builder: (context, _) => ListenableBuilder(
+          listenable: bubble ?? floating,
           builder: (context, _) => Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
@@ -77,26 +83,46 @@ class SettingsScreen extends StatelessWidget {
                 SwitchListTile(
                   secondary: const Icon(Icons.headphones),
                   title: const Text('Modo flotante'),
-                  subtitle: Text(isDesktopPlatform
-                      ? 'Muestra la burbuja encima de otras ventanas, como el '
-                          'navegador. Hace falta una sesión de Sincronizar.'
-                      : 'Muestra la burbuja encima de otras apps, como '
-                          'YouTube. Hace falta Android 10 o superior y una '
-                          'sesión de Sincronizar.'),
+                  subtitle: Text(bubble?.permissionMissing == true
+                      ? bubble!.permissionMessage!
+                      : isDesktopPlatform
+                          ? 'Muestra la burbuja encima de otras ventanas, como el '
+                              'navegador. No hace falta una sesión para verla.'
+                          : 'Muestra la burbuja encima de otras apps, como '
+                              'YouTube. Para transmitir hace falta Android 10 '
+                              'o superior.'),
                   value: floating.enabled,
-                  onChanged: floating.setEnabled,
+                  onChanged: (value) {
+                    final controller = FloatingBubbleController.instance;
+                    if (controller != null) {
+                      unawaited(controller.setEnabled(value));
+                    } else {
+                      unawaited(floating.setEnabled(value));
+                    }
+                  },
                 ),
+                if (bubble?.permissionMissing == true)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: () => unawaited(bubble!.retryPermission()),
+                        child: const Text('Reintentar permiso'),
+                      ),
+                    ),
+                  ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                   child: Text(
                     isDesktopPlatform
-                        ? '1. Abrí el video o la música que quieras.\n'
-                            '2. Clic en la burbuja y elegí los dispositivos.\n'
-                            '3. Pulsá "Transmitir". Para quitarla, clic derecho '
+                        ? '1. Abre el video o la música que quieras.\n'
+                            '2. Haz clic en la burbuja y elige los dispositivos.\n'
+                            '3. Pulsa "Transmitir". Para quitarla, clic derecho '
                             'y "Ocultar burbuja".'
-                        : '1. Abrí la app de video o música que quieras.\n'
-                            '2. Tocá la burbuja y elegí los dispositivos.\n'
-                            '3. Tocá "Transmitir". Para quitarla, arrastrala '
+                        : '1. Abre la app de video o música que quieras.\n'
+                            '2. Toca la burbuja y elige los dispositivos.\n'
+                            '3. Toca "Transmitir". Para quitarla, arrástrala '
                             'a la X.',
                     style: muted,
                   ),
@@ -142,6 +168,7 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
         ),
       ),
