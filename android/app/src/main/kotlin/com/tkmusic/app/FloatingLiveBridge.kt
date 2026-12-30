@@ -300,17 +300,9 @@ class FloatingLiveBridge(private val activity: Activity) {
     private fun ensureBubble(transmitting: Boolean, count: Int) {
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (bubble == null) {
-            val size = (72 * activity.resources.displayMetrics.density).toInt()
-            val view = TextView(activity).apply {
-                text = "♪"
-                textSize = 26f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(Color.parseColor("#2F7FFF"))
-                }
-            }
+            // Más grande que el círculo: el anillo orbital queda alrededor.
+            val size = (96 * activity.resources.displayMetrics.density).toInt()
+            val view = OrbitalBubbleView(activity)
             val params = WindowManager.LayoutParams(
                 size, size,
                 overlayType(),
@@ -361,7 +353,7 @@ class FloatingLiveBridge(private val activity: Activity) {
             bubble = view
             bubbleParams = params
         }
-        (bubble as? TextView)?.text = if (transmitting && count > 0) "$count" else "♪"
+        (bubble as? OrbitalBubbleView)?.bind(transmitting, count)
     }
 
     private fun showPanel(call: MethodCall) {
@@ -517,6 +509,7 @@ class FloatingLiveBridge(private val activity: Activity) {
         hidePanel()
         hideCloseTarget()
         val view = bubble ?: return
+        (view as? OrbitalBubbleView)?.release()
         val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try { wm.removeView(view) } catch (_: Exception) {}
         bubble = null

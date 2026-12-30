@@ -301,7 +301,7 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - En **Ajustes → Modo flotante** se prende una burbuja, como las de Messenger, que queda encima de otras apps (Android) o de otras ventanas (Windows).
 - Con una sesión de **Sincronizar** abierta, la burbuja captura **lo que el equipo está reproduciendo** (un video, otra app de música) y lo manda en vivo solo a los dispositivos que elijas. No usa el micrófono.
 - Al tocarla se abre un panel con los dispositivos conectados, un interruptor y el volumen de cada uno, y el botón **Transmitir** / **Detener**.
-- Mientras transmite, la burbuja muestra un anillo y la cantidad de dispositivos que reciben el sonido.
+- Mientras transmite, la burbuja muestra un anillo que gira y la cantidad de dispositivos que reciben el sonido. En reposo el anillo no gira. Se detiene al ocultar la burbuja o apagar la pantalla, y no gira si en Android están desactivadas las animaciones.
 - En Android, arrastrarla a la **X** de abajo la oculta y apaga el modo. En Windows, el clic derecho tiene **Abrir panel**, **Detener transmisión** y **Ocultar burbuja**.
 - Hace falta **Android 10 o superior**. Android pide compartir la pantalla en cada transmisión: es el permiso del sistema para capturar el audio de reproducción, no una grabación de la pantalla para guardarla. También hace falta **Mostrar sobre otras apps**.
 - Algunas apps no dejan capturar lo que reproducen y entregan silencio. Si el silencio dura, la app lo avisa. Que YouTube lo permita en un teléfono concreto hay que probarlo en ese equipo: no está confirmado.
