@@ -48,6 +48,8 @@ class FloatingLivePlugin {
       if (!id.empty()) payload[EncodableValue("id")] = EncodableValue(id);
       if (type == "toggle") payload[EncodableValue("enabled")] = EncodableValue(enabled);
       if (type == "volume") payload[EncodableValue("volume")] = EncodableValue(volume);
+      if (type == "delay") payload[EncodableValue("delayMs")] = EncodableValue(volume);
+      if (type == "autosync") payload[EncodableValue("enabled")] = EncodableValue(enabled);
       EmitAction(type, payload);
     });
   }
@@ -165,6 +167,18 @@ class FloatingLivePlugin {
     snapshot.status = text("status");
     snapshot.transport_label = text("transportLabel");
     snapshot.receiving_from = text("receivingFrom");
+    auto listening = map.find(EncodableValue("listening"));
+    if (listening != map.end()) {
+      if (const auto* value = std::get_if<bool>(&listening->second)) snapshot.listening = *value;
+    }
+    auto show_sync = map.find(EncodableValue("showSync"));
+    if (show_sync != map.end()) {
+      if (const auto* value = std::get_if<bool>(&show_sync->second)) snapshot.show_sync = *value;
+    }
+    auto auto_sync = map.find(EncodableValue("autoSync"));
+    if (auto_sync != map.end()) {
+      if (const auto* value = std::get_if<bool>(&auto_sync->second)) snapshot.auto_sync = *value;
+    }
     auto level = map.find(EncodableValue("receiveLevel"));
     if (level != map.end()) {
       if (const auto* value = std::get_if<int32_t>(&level->second)) snapshot.receive_level = *value;
@@ -200,6 +214,12 @@ class FloatingLivePlugin {
           }
           if (const auto* value = field("receiveLabel")) {
             if (const auto* text_value = std::get_if<std::string>(value)) device.receive_label = *text_value;
+          }
+          if (const auto* value = field("delayMs")) {
+            if (const auto* number = std::get_if<int32_t>(value)) device.delay_ms = *number;
+          }
+          if (const auto* value = field("syncLabel")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.sync_label = *text_value;
           }
           snapshot.devices.push_back(std::move(device));
         }

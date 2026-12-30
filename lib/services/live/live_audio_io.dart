@@ -67,6 +67,10 @@ class OverlaySnapshot {
     this.transportLabel = '',
     this.receivingFrom,
     this.receiveLevel = 0,
+    this.listenText = '',
+    this.listening = false,
+    this.showSync = false,
+    this.autoSync = true,
   });
 
   final bool transmitting;
@@ -88,6 +92,14 @@ class OverlaySnapshot {
 
   /// Nivel 0–100 del sonido que está llegando.
   final int receiveLevel;
+
+  /// Texto del receptor, por ejemplo "Escuchando la transmisión de Sala".
+  final String listenText;
+  final bool listening;
+
+  /// Controles de sincronía: solo en quien transmite.
+  final bool showSync;
+  final bool autoSync;
 }
 
 class OverlayDevice {
@@ -100,6 +112,8 @@ class OverlayDevice {
     required this.connected,
     this.switchEnabled = true,
     this.receiveLabel = '',
+    this.delayMs = 0,
+    this.syncLabel = '',
   });
 
   final String id;
@@ -110,6 +124,8 @@ class OverlayDevice {
   final bool connected;
   final bool switchEnabled;
   final String receiveLabel;
+  final int delayMs;
+  final String syncLabel;
 }
 
 /// Captura que no hace nada: Linux/macOS, tests, o un equipo sin soporte.

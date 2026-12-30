@@ -162,9 +162,10 @@ class FloatingBubbleController extends ChangeNotifier
     final connected = live?.selection.connectedCount ?? 0;
     final receiving = live?.selection.receivingCount ?? 0;
     final transmitting = live?.transmitting ?? false;
-    final receivingNow = live?.receiving == true;
-    final status = receivingNow
-        ? 'Recibiendo sonido de ${live!.receivingFrom ?? 'el otro equipo'}'
+    final receivingNow = live?.listening == true;
+    final listenText = live?.listenLabel ?? '';
+    final status = listenText.isNotEmpty
+        ? listenText
         : (live?.statusMessage ??
             (connected == 0
                 ? 'No hay dispositivos conectados.'
@@ -175,8 +176,12 @@ class FloatingBubbleController extends ChangeNotifier
       receivingCount: receiving,
       sourceLabel: live?.sourceLabel ?? 'Sonido del teléfono',
       transportLabel: connected == 0 ? '' : (live?.transportLabel ?? ''),
-      receivingFrom: receivingNow ? live?.receivingFrom : null,
-      receiveLevel: live?.receiveLevel ?? 0,
+      receivingFrom: listenText.isEmpty ? null : listenText,
+      receiveLevel: receivingNow ? (live?.receiveLevel ?? 0) : 0,
+      listenText: listenText,
+      listening: receivingNow,
+      showSync: live?.transmitting == true,
+      autoSync: live is LiveStreamSession ? live.autoSync : true,
       devices: [
         for (final device in devices)
           OverlayDevice(
@@ -188,6 +193,9 @@ class FloatingBubbleController extends ChangeNotifier
             connected: device.connected,
             switchEnabled: device.switchEnabled,
             receiveLabel: device.receiveLabel,
+            delayMs: live is LiveStreamSession ? live.delayFor(device.id) : 0,
+            syncLabel:
+                live is LiveStreamSession ? live.syncLabelFor(device.id) : '',
           ),
       ],
       status: status,
@@ -207,6 +215,21 @@ class FloatingBubbleController extends ChangeNotifier
         final id = action.payload['id'] as String?;
         final enabled = action.payload['enabled'] == true;
         if (id != null) unawaited(_live?.setDeviceEnabled(id, enabled));
+      case 'delay':
+        final id = action.payload['id'] as String?;
+        final delay = (action.payload['delayMs'] as num?)?.toInt();
+        final live = _live;
+        if (id != null && delay != null && live is LiveStreamSession) {
+          unawaited(live.setDeviceDelay(id, delay));
+        }
+      case 'autosync':
+        final live = _live;
+        if (live is LiveStreamSession) {
+          unawaited(live.setAutoSync(action.payload['enabled'] == true));
+        }
+      case 'resync':
+        final live = _live;
+        if (live is LiveStreamSession) unawaited(live.resyncAll());
       case 'volume':
         final id = action.payload['id'] as String?;
         final volume = (action.payload['volume'] as num?)?.toInt();

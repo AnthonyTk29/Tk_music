@@ -68,6 +68,53 @@ class FrameWriteQueueTest {
         assertTrue(frames.count { it.type == 6 } in 1..12)
     }
 
+    @Test
+    fun alCerrarLosEnviosPendientesFallanYLosNuevosTambien() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val stream = object : OutputStream() {
+            override fun write(b: Int) {
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+            }
+        }
+        val queue = FrameWriteQueue(stream)
+        val pool = Executors.newFixedThreadPool(2)
+        val first = pool.submit<Exception?> {
+            try {
+                queue.write(1, byteArrayOf(1, 2, 3))
+                null
+            } catch (e: Exception) {
+                e
+            }
+        }
+        assertTrue(started.await(2, TimeUnit.SECONDS))
+        val queued = pool.submit<Exception?> {
+            try {
+                queue.write(4, byteArrayOf(4))
+                null
+            } catch (e: Exception) {
+                e
+            }
+        }
+        // El segundo queda esperando detrás del primero, que está trabado
+        // en la escritura.
+        Thread.sleep(50)
+        queue.close()
+        release.countDown()
+        val queuedError = queued.get(2, TimeUnit.SECONDS)
+        assertTrue(queuedError != null)
+        val late = try {
+            queue.write(1, byteArrayOf(9))
+            null
+        } catch (e: Exception) {
+            e
+        }
+        assertTrue(late != null)
+        first.get(2, TimeUnit.SECONDS)
+        pool.shutdown()
+    }
+
     private data class Frame(val type: Int, val payload: ByteArray)
 
     private fun readFrames(bytes: ByteArray): List<Frame> {

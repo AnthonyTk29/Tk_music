@@ -630,7 +630,6 @@ class WifiSyncService implements SyncTransport {
   }
 
   @override
-  @override
   Future<void> disconnectGuest(String address) async {
     final peer = _peers[address];
     if (peer == null) return;

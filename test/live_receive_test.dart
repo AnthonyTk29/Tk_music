@@ -152,6 +152,7 @@ LiveStreamSession _live(BroadcastSession session, _Capture capture, _Sink sink) 
     localName: session.localName,
     statusInterval: const Duration(milliseconds: 80),
     statusTimeout: const Duration(milliseconds: 280),
+    playoutDelayMs: 0,
   );
 }
 
@@ -264,7 +265,11 @@ void main() {
     expect(hostLive.selection['guest-1']!.receiveLabel, isNot('Recibiendo sonido'));
     await _wait(const Duration(milliseconds: 250));
     await hostLive.refreshDevices();
-    expect(hostLive.selection['guest-1']!.receiveLabel, 'Recibiendo sonido');
+    expect(
+      hostLive.selection['guest-1']!.receiveLabel,
+      startsWith('Recibiendo sonido'),
+    );
+    expect(guestLive.listenLabel, 'Escuchando la transmisión de Sala');
     expect(guestLive.receiving, isTrue);
     expect(guestLive.receivingFrom, 'Sala');
     expect(guestLive.receiveLevel, greaterThan(0));
@@ -293,7 +298,10 @@ void main() {
     await hostLive.startTransmit();
     await _wait(const Duration(milliseconds: 250));
     await hostLive.refreshDevices();
-    expect(hostLive.selection['guest-1']!.receiveLabel, 'Llega sin sonido (silencio)');
+    expect(
+      hostLive.selection['guest-1']!.receiveLabel,
+      startsWith('Llega sin sonido (silencio)'),
+    );
   });
 
   test('si dejan de llegar confirmaciones, deja de decir que recibe', () async {
@@ -318,7 +326,10 @@ void main() {
     await hostLive.startTransmit();
     await _wait(const Duration(milliseconds: 250));
     await hostLive.refreshDevices();
-    expect(hostLive.selection['guest-1']!.receiveLabel, 'Recibiendo sonido');
+    expect(
+      hostLive.selection['guest-1']!.receiveLabel,
+      startsWith('Recibiendo sonido'),
+    );
 
     guest.live = null;
     guestLive.dispose();

@@ -6,8 +6,9 @@ import 'live_audio_format.dart';
 class LiveProtocol {
   LiveProtocol._();
 
-  /// Versión de este protocolo. El saludo lleva `live: 1`.
-  static const int version = 1;
+  /// Versión de este protocolo. La 2 agenda cada paquete con el reloj
+  /// del anfitrión. La 1 sigue pudiendo sonar, sin esa alineación.
+  static const int version = 2;
 
   static const caps = 'live_caps';
   static const roster = 'live_roster';
@@ -16,6 +17,11 @@ class LiveProtocol {
   static const targets = 'live_targets';
   static const volume = 'live_volume';
   static const status = 'live_status';
+  static const clockPing = 'live_clock_ping';
+  static const clockPong = 'live_clock_pong';
+  static const delay = 'live_delay';
+  static const resync = 'live_resync';
+  static const autosync = 'live_autosync';
 
   static bool isLiveType(Object? type) =>
       type is String && type.startsWith('live_');
@@ -40,6 +46,8 @@ class LiveProtocol {
     required String streamId,
     required LiveAudioFormat format,
     required List<String> targetIds,
+    int? hostEpochMs,
+    bool autoSync = true,
   }) =>
       {
         'type': start,
@@ -47,6 +55,8 @@ class LiveProtocol {
         'streamId': streamId,
         'format': format.toJson(),
         'targets': targetIds,
+        if (hostEpochMs != null) 'hostEpochMs': hostEpochMs,
+        'autoSync': autoSync,
       };
 
   static Map<String, dynamic> stopMessage(String streamId) => {
@@ -92,8 +102,48 @@ class LiveProtocol {
     final targets = (message['targets'] as List? ?? const [])
         .whereType<String>()
         .toList();
-    return LiveStart(streamId: streamId, format: format, targetIds: targets);
+    return LiveStart(
+      streamId: streamId,
+      format: format,
+      targetIds: targets,
+      hostEpochMs: (message['hostEpochMs'] as num?)?.toInt(),
+      autoSync: message['autoSync'] != false,
+    );
   }
+
+  static Map<String, dynamic> clockPingMessage(int t0) => {
+        'type': clockPing,
+        't0': t0,
+      };
+
+  static Map<String, dynamic> clockPongMessage({
+    required int t0,
+    required int t1,
+    required int t2,
+  }) =>
+      {
+        'type': clockPong,
+        't0': t0,
+        't1': t1,
+        't2': t2,
+      };
+
+  static Map<String, dynamic> delayMessage({
+    required String streamId,
+    required int delayMs,
+  }) =>
+      {
+        'type': delay,
+        'streamId': streamId,
+        'delayMs': delayMs,
+      };
+
+  static Map<String, dynamic> resyncMessage() => {'type': resync};
+
+  static Map<String, dynamic> autosyncMessage(bool on) => {
+        'type': autosync,
+        'on': on,
+      };
 
   static Map<String, dynamic> statusMessage({
     required String streamId,
@@ -107,6 +157,23 @@ class LiveProtocol {
         'packets': packets,
         'playing': playing,
         'level': level.clamp(0, 100),
+      };
+
+  static Map<String, dynamic> statusMessageWithOffset({
+    required String streamId,
+    required bool packets,
+    required bool playing,
+    required int level,
+    int? offsetMs,
+  }) =>
+      {
+        ...statusMessage(
+          streamId: streamId,
+          packets: packets,
+          playing: playing,
+          level: level,
+        ),
+        if (offsetMs != null) 'offsetMs': offsetMs,
       };
 
   static LiveStatus? parseStatus(Map<String, dynamic> message) {
@@ -168,9 +235,15 @@ class LiveStart {
     required this.streamId,
     required this.format,
     required this.targetIds,
+    this.hostEpochMs,
+    this.autoSync = true,
   });
 
   final String streamId;
   final LiveAudioFormat format;
   final List<String> targetIds;
+
+  /// Reloj del anfitrión al arrancar el vivo. Los paquetes cuentan desde acá.
+  final int? hostEpochMs;
+  final bool autoSync;
 }

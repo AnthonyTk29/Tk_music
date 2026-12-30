@@ -22,6 +22,9 @@ class LivePanelView(
     private val onTransmit: () -> Unit,
     private val onClose: () -> Unit,
     private val onConnect: () -> Unit = {},
+    private val onDelay: (String, Int) -> Unit = { _, _ -> },
+    private val onAutoSync: (Boolean) -> Unit = {},
+    private val onResync: () -> Unit = {},
 ) : LinearLayout(context) {
 
     init {
@@ -46,13 +49,15 @@ class LivePanelView(
         transportLabel: String = "",
         receivingFrom: String? = null,
         receiveLevel: Int = 0,
+        showSync: Boolean = false,
+        autoSync: Boolean = true,
     ) {
         removeAllViews()
         addView(header())
         addView(sourceRow(sourceLabel, transportLabel))
         if (!receivingFrom.isNullOrEmpty()) {
             addView(TextView(context).apply {
-                text = "Recibiendo sonido de $receivingFrom"
+                text = receivingFrom
                 setTextColor(Color.parseColor("#7EC8FF"))
                 textSize = 13f
                 setPadding(0, dp(8), 0, dp(4))
@@ -73,7 +78,23 @@ class LivePanelView(
             })
             addView(connectButton())
         }
-        for (device in devices) addView(deviceRow(device))
+        if (showSync) {
+            addView(TextView(context).apply {
+                text = if (autoSync) "Autosincronizar: sí" else "Autosincronizar: no"
+                setTextColor(Color.parseColor("#7EC8FF"))
+                textSize = 13f
+                setPadding(0, dp(8), 0, dp(4))
+                setOnClickListener { onAutoSync(!autoSync) }
+            })
+            addView(TextView(context).apply {
+                text = "Volver a sincronizar"
+                setTextColor(Color.WHITE)
+                textSize = 13f
+                setPadding(0, dp(4), 0, dp(4))
+                setOnClickListener { onResync() }
+            })
+        }
+        for (device in devices) addView(deviceRow(device, showSync))
         if (status.isNotEmpty()) {
             addView(TextView(context).apply {
                 text = status
@@ -164,7 +185,7 @@ class LivePanelView(
         setPadding(0, dp(10), 0, dp(4))
     }
 
-    private fun deviceRow(device: Map<String, Any?>): LinearLayout {
+    private fun deviceRow(device: Map<String, Any?>, showSync: Boolean): LinearLayout {
         val id = device["id"] as? String ?: ""
         val name = device["name"] as? String ?: id
         val enabled = device["enabled"] as? Boolean ?: true
@@ -239,6 +260,48 @@ class LivePanelView(
             setPadding(dp(8), 0, 0, 0)
         })
         row.addView(volumeRow)
+        if (showSync) {
+            val delay = (device["delayMs"] as? Number)?.toInt() ?: 0
+            val sync = device["syncLabel"] as? String ?: ""
+            if (sync.isNotEmpty()) {
+                row.addView(TextView(context).apply {
+                    text = sync
+                    setTextColor(Color.parseColor("#A0AABE"))
+                    textSize = 12f
+                })
+            }
+            val delayRow = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            delayRow.addView(TextView(context).apply {
+                text = "−"
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener { onDelay(id, delay - 10) }
+            })
+            delayRow.addView(TextView(context).apply {
+                text = "$delay ms"
+                setTextColor(Color.parseColor("#D5DCEC"))
+                textSize = 12f
+            })
+            delayRow.addView(TextView(context).apply {
+                text = "+"
+                setTextColor(Color.WHITE)
+                textSize = 18f
+                setPadding(dp(8), 0, dp(8), 0)
+                setOnClickListener { onDelay(id, delay + 10) }
+            })
+            delayRow.addView(TextView(context).apply {
+                text = "Restablecer"
+                setTextColor(Color.parseColor("#7EC8FF"))
+                textSize = 12f
+                setPadding(dp(8), 0, 0, 0)
+                setOnClickListener { onDelay(id, 0) }
+            })
+            row.addView(delayRow)
+        }
         return row
     }
 

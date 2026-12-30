@@ -58,6 +58,7 @@ class OrbitalBubbleView(context: Context) : View(context) {
     }
     private var transmitting = false
     private var deviceCount = 0
+    private var listening = false
     private var angle = 0f
     private var animator: ValueAnimator? = null
     private var screenOn = true
@@ -70,9 +71,10 @@ class OrbitalBubbleView(context: Context) : View(context) {
         }
     }
 
-    fun bind(transmitting: Boolean, deviceCount: Int) {
+    fun bind(transmitting: Boolean, deviceCount: Int, listening: Boolean = false) {
         this.transmitting = transmitting
         this.deviceCount = deviceCount
+        this.listening = listening
         syncAnimation()
         invalidate()
     }
@@ -101,6 +103,10 @@ class OrbitalBubbleView(context: Context) : View(context) {
         val cy = height / 2f
         val radius = min(width, height) / 2f
         val bubbleRadius = radius - dp(14f)
+
+        if (listening && !transmitting) {
+            canvas.drawCircle(cx, cy, radius - dp(4f), ring)
+        }
 
         if (transmitting) {
             canvas.drawCircle(cx, cy, radius - dp(4f), ring)

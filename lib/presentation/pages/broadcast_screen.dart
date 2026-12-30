@@ -564,17 +564,42 @@ class _BroadcastScreenState extends State<BroadcastScreen>
               key: const ValueKey('broadcast-diagnostic'),
               style: Theme.of(context).textTheme.bodySmall,
             ),
-            if (live?.receiving == true) ...[
+            if (live != null && live.listenLabel.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
-                'Recibiendo sonido de ${live!.receivingFrom ?? 'el otro equipo'}',
+                live.listenLabel,
                 key: const ValueKey('receiving-from'),
               ),
-              const SizedBox(height: 6),
-              LinearProgressIndicator(
-                key: const ValueKey('receive-level'),
-                value: (live.receiveLevel.clamp(0, 100)) / 100,
+              if (live.listening) ...[
+                const SizedBox(height: 6),
+                LinearProgressIndicator(
+                  key: const ValueKey('receive-level'),
+                  value: (live.receiveLevel.clamp(0, 100)) / 100,
+                ),
+              ],
+            ],
+            if (live != null && live.transmitting) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Este equipo sigue sonando al instante. Los demás se alinean entre sí, un poco después. Retrasar también este parlante no es fiable: silenciar el medio callaría la copia retrasada, y el sonido quedaría detrás del video.',
               ),
+              SwitchListTile(
+                key: const ValueKey('autosync'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Autosincronizar'),
+                subtitle: const Text(
+                  'Mide el reloj de cada equipo y lo corrige durante la reproducción. El ajuste manual se suma aparte.',
+                ),
+                value: live.autoSync,
+                onChanged: (value) => unawaited(live.setAutoSync(value)),
+              ),
+              TextButton(
+                key: const ValueKey('resync-all'),
+                onPressed: () => unawaited(live.resyncAll()),
+                child: const Text('Volver a sincronizar'),
+              ),
+              for (final device in devices)
+                _DelayControls(live: live, deviceId: device.id, name: device.name),
             ],
             if (session.isHost && session.hostingReady) ...[
               const SizedBox(height: 16),
@@ -744,6 +769,61 @@ class BroadcastHostInvite extends StatelessWidget {
             ),
             TextButton(onPressed: onRetry, child: const Text('Actualizar')),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+/// Ajuste fino de un receptor. Solo aparece en quien transmite.
+class _DelayControls extends StatelessWidget {
+  const _DelayControls({
+    required this.live,
+    required this.deviceId,
+    required this.name,
+  });
+
+  final LiveStreamSession live;
+  final String deviceId;
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final delay = live.delayFor(deviceId);
+    return Column(
+      key: ValueKey('delay-$deviceId'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('$name · ${live.syncLabelFor(deviceId)}'),
+        Row(
+          children: [
+            IconButton(
+              key: ValueKey('delay-minus-$deviceId'),
+              onPressed: () => unawaited(live.setDeviceDelay(deviceId, delay - 10)),
+              icon: const Icon(Icons.remove),
+            ),
+            Text('$delay ms'),
+            IconButton(
+              key: ValueKey('delay-plus-$deviceId'),
+              onPressed: () => unawaited(live.setDeviceDelay(deviceId, delay + 10)),
+              icon: const Icon(Icons.add),
+            ),
+            TextButton(
+              key: ValueKey('delay-reset-$deviceId'),
+              onPressed: () => unawaited(live.resetDeviceDelay(deviceId)),
+              child: const Text('Restablecer'),
+            ),
+          ],
+        ),
+        Slider(
+          key: ValueKey('delay-slider-$deviceId'),
+          min: -200,
+          max: 500,
+          divisions: 70,
+          value: delay.clamp(-200, 500).toDouble(),
+          label: '$delay ms',
+          onChanged: (value) =>
+              unawaited(live.setDeviceDelay(deviceId, value.round())),
         ),
       ],
     );

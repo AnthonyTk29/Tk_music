@@ -183,6 +183,7 @@ void main() {
         localName: 'Sala',
         statusInterval: const Duration(milliseconds: 120),
         statusTimeout: const Duration(seconds: 5),
+        playoutDelayMs: 0,
       );
       guestLive = LiveStreamSession(
         link: guest,
@@ -191,6 +192,7 @@ void main() {
         localName: 'Infinix SMART 9',
         statusInterval: const Duration(milliseconds: 120),
         statusTimeout: const Duration(seconds: 5),
+        playoutDelayMs: 0,
       );
       host.attachLive(hostLive);
       guest.attachLive(guestLive);
@@ -228,14 +230,20 @@ void main() {
     await tester.runAsync(() => hostLive.refreshDevices());
     await tester.pumpWidget(app(host));
     await tester.pump();
-    expect(hostLive.selection['guest-1']!.receiveLabel, 'Recibiendo sonido');
-    expect(find.text('Recibiendo sonido'), findsOneWidget);
-    await _save(tester, 'transmitir-bluetooth-recibiendo.png');
+    expect(
+      hostLive.selection['guest-1']!.receiveLabel,
+      startsWith('Recibiendo sonido'),
+    );
+    expect(find.text('Autosincronizar'), findsOneWidget);
+    expect(find.text('Volver a sincronizar'), findsOneWidget);
+    await _save(tester, 'transmisor-demora.png');
 
     await tester.pumpWidget(app(guest));
     await tester.pump();
-    expect(find.textContaining('Recibiendo sonido de'), findsOneWidget);
-    await _save(tester, 'receptor-recibiendo.png');
+    expect(find.textContaining('Escuchando la transmisión de'), findsOneWidget);
+    expect(find.text('Autosincronizar'), findsNothing);
+    expect(find.text('Volver a sincronizar'), findsNothing);
+    await _save(tester, 'receptor-escuchando.png');
     await tester.runAsync(() async {
       await hostLive.stopTransmit();
       await guest.stop();

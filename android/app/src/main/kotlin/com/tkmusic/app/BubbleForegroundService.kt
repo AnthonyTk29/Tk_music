@@ -92,5 +92,28 @@ class BubbleForegroundService : Service() {
         fun stop(context: Context) {
             context.stopService(Intent(context, BubbleForegroundService::class.java))
         }
+
+        fun updateText(context: Context, text: String) {
+            val channelId = "tk_music_bubble"
+            val open = PendingIntent.getActivity(
+                context,
+                0,
+                Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Notification.Builder(context, channelId)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+                .setContentTitle("TK Music")
+                .setContentText(text)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentIntent(open)
+                .setOngoing(true)
+                .build()
+            context.getSystemService(NotificationManager::class.java)?.notify(4302, notification)
+        }
     }
 }

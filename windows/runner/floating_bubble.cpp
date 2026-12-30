@@ -27,6 +27,8 @@ struct DeviceRow {
   bool supports_live = true;
   bool switch_enabled = true;
   std::wstring receive_label;
+  int delay_ms = 0;
+  std::wstring sync_label;
 };
 
 HWND g_bubble = nullptr;
@@ -42,6 +44,9 @@ std::wstring g_status;
 std::wstring g_transport;
 std::wstring g_receiving_from;
 int g_receive_level = 0;
+bool g_listening = false;
+bool g_show_sync = false;
+bool g_auto_sync = true;
 std::vector<DeviceRow> g_devices;
 POINT g_drag_start{};
 POINT g_window_start{};
@@ -94,6 +99,9 @@ void ReadSnapshot(const BubbleSnapshot& snapshot) {
   g_transport = Utf8ToWide(snapshot.transport_label);
   g_receiving_from = Utf8ToWide(snapshot.receiving_from);
   g_receive_level = snapshot.receive_level;
+  g_listening = snapshot.listening;
+  g_show_sync = snapshot.show_sync;
+  g_auto_sync = snapshot.auto_sync;
   g_devices.clear();
   for (const auto& device : snapshot.devices) {
     DeviceRow row;
@@ -104,6 +112,8 @@ void ReadSnapshot(const BubbleSnapshot& snapshot) {
     row.supports_live = device.supports_live;
     row.switch_enabled = device.switch_enabled;
     row.receive_label = Utf8ToWide(device.receive_label);
+    row.delay_ms = device.delay_ms;
+    row.sync_label = Utf8ToWide(device.sync_label);
     g_devices.push_back(std::move(row));
   }
 }
@@ -183,6 +193,11 @@ void DrawBubble(Gdiplus::Graphics& graphics, int width, int height) {
   const float cy = height / 2.0f;
   const float radius = (std::min)(width, height) / 2.0f;
   const float bubble_radius = radius - Scale(14);
+  if (g_listening && !g_transmitting) {
+    Gdiplus::Pen listen_ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(Scale(2)));
+    graphics.DrawEllipse(&listen_ring, Scale(4) * 1.0f, Scale(4) * 1.0f,
+                         width - Scale(8) * 1.0f, height - Scale(8) * 1.0f);
+  }
   if (g_transmitting) {
     Gdiplus::Pen ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(Scale(2)));
     ring.SetDashStyle(Gdiplus::DashStyleDash);
@@ -250,7 +265,9 @@ void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float 
 int PanelHeight() {
   const int connect = g_devices.empty() ? Scale(72) : 0;
   const int receiving = g_receiving_from.empty() ? 0 : Scale(36);
-  return Scale(168) + connect + receiving + static_cast<int>(g_devices.size()) * Scale(78);
+  const int sync = g_show_sync ? Scale(52) : 0;
+  const int row = g_show_sync ? Scale(104) : Scale(78);
+  return Scale(168) + connect + receiving + sync + static_cast<int>(g_devices.size()) * row;
 }
 
 void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
@@ -282,8 +299,7 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
 
   int y = Scale(68);
   if (!g_receiving_from.empty()) {
-    const std::wstring receiving = L"Recibiendo sonido de " + g_receiving_from;
-    graphics.DrawString(receiving.c_str(), -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
+    graphics.DrawString(g_receiving_from.c_str(), -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
     y += Scale(18);
     Gdiplus::SolidBrush track(Gdiplus::Color(255, 49, 64, 92));
     graphics.FillRectangle(&track, Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(6) * 1.0f);
@@ -297,6 +313,14 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   swprintf_s(header, L"DISPOSITIVOS CONECTADOS · %d", static_cast<int>(g_devices.size()));
   graphics.DrawString(header, -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
   y += Scale(22);
+  if (g_show_sync) {
+    graphics.DrawString(g_auto_sync ? L"Autosincronizar: sí" : L"Autosincronizar: no", -1, &small,
+                        Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
+    y += Scale(18);
+    graphics.DrawString(L"Volver a sincronizar", -1, &small,
+                        Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &white);
+    y += Scale(22);
+  }
   if (g_show_connect) {
     graphics.DrawString(L"No hay dispositivos conectados.", -1, &body,
                         Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
@@ -316,7 +340,8 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   }
   for (const auto& device : g_devices) {
     Gdiplus::GraphicsPath row;
-    AddRoundRect(row, Scale(12) * 1.0f, y * 1.0f, width - Scale(24) * 1.0f, Scale(70) * 1.0f, Scale(12) * 1.0f);
+    const float row_h = g_show_sync ? Scale(96) * 1.0f : Scale(70) * 1.0f;
+    AddRoundRect(row, Scale(12) * 1.0f, y * 1.0f, width - Scale(24) * 1.0f, row_h, Scale(12) * 1.0f);
     Gdiplus::SolidBrush row_bg(Gdiplus::Color(255, 27, 36, 56));
     graphics.FillPath(&row_bg, &row);
 
@@ -358,7 +383,16 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
     wchar_t volume[8];
     swprintf_s(volume, L"%d%%", device.volume);
     graphics.DrawString(volume, -1, &small, Gdiplus::PointF(width - Scale(50) * 1.0f, y + Scale(46) * 1.0f), &white);
-    y += Scale(78);
+    if (g_show_sync) {
+      wchar_t delay[48];
+      swprintf_s(delay, L"−  %d ms  +   Restablecer", device.delay_ms);
+      graphics.DrawString(delay, -1, &small, Gdiplus::PointF(Scale(22) * 1.0f, y + Scale(68) * 1.0f), &white);
+      if (!device.sync_label.empty()) {
+        graphics.DrawString(device.sync_label.c_str(), -1, &small,
+                            Gdiplus::PointF(Scale(180) * 1.0f, y + Scale(68) * 1.0f), &muted);
+      }
+    }
+    y += g_show_sync ? Scale(104) : Scale(78);
   }
 
   Gdiplus::GraphicsPath button;
@@ -434,7 +468,18 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         if (g_transmitting || g_can_transmit) Emit("transmit");
         return 0;
       }
-      const int shift = g_receiving_from.empty() ? 0 : Scale(34);
+      const int shift = (g_receiving_from.empty() ? 0 : Scale(34)) + (g_show_sync ? Scale(40) : 0);
+      if (g_show_sync) {
+        const int sync_top = Scale(90) + (g_receiving_from.empty() ? 0 : Scale(34));
+        if (y >= sync_top && y < sync_top + Scale(18)) {
+          Emit("autosync", "", !g_auto_sync, 0);
+          return 0;
+        }
+        if (y >= sync_top + Scale(18) && y < sync_top + Scale(40)) {
+          Emit("resync");
+          return 0;
+        }
+      }
       int row_y = Scale(90) + shift;
       if (g_show_connect) {
         const int connect_top = Scale(114) + shift;
@@ -444,11 +489,16 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         }
         row_y = Scale(160) + shift;
       }
+      const int row_h = g_show_sync ? Scale(104) : Scale(78);
       for (const auto& device : g_devices) {
-        if (y >= row_y && y < row_y + Scale(70)) {
+        if (y >= row_y && y < row_y + row_h) {
           if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.switch_enabled) {
             Emit("toggle", device.id, !device.enabled, device.volume);
-          } else if (y >= row_y + Scale(44)) {
+          } else if (g_show_sync && y >= row_y + Scale(64)) {
+            if (x < Scale(50)) Emit("delay", device.id, device.enabled, device.delay_ms - 10);
+            else if (x < Scale(110)) Emit("delay", device.id, device.enabled, device.delay_ms + 10);
+            else Emit("delay", device.id, device.enabled, 0);
+          } else if (y >= row_y + Scale(44) && y < row_y + Scale(64)) {
             const int left = Scale(22);
             const int right = rect.right - Scale(56);
             const int volume = std::clamp((x - left) * 100 / (std::max)(1, right - left), 0, 100);
@@ -456,7 +506,7 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
           }
           return 0;
         }
-        row_y += Scale(78);
+        row_y += row_h;
       }
       return 0;
     }

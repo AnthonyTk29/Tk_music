@@ -89,6 +89,12 @@ class _FakeLiveSession extends BubbleLiveSession {
   String get transmitHint => '';
 
   @override
+  String get listenLabel => '';
+
+  @override
+  bool get listening => false;
+
+  @override
   Future<void> refreshDevices() async {}
 
   @override

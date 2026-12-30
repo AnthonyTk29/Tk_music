@@ -158,6 +158,10 @@ class _ChannelOverlay implements FloatingOverlay {
         'transportLabel': snapshot.transportLabel,
         'receivingFrom': snapshot.receivingFrom,
         'receiveLevel': snapshot.receiveLevel,
+        'listenText': snapshot.listenText,
+        'listening': snapshot.listening,
+        'showSync': snapshot.showSync,
+        'autoSync': snapshot.autoSync,
         'devices': [
           for (final device in snapshot.devices)
             {
@@ -169,6 +173,8 @@ class _ChannelOverlay implements FloatingOverlay {
               'connected': device.connected,
               'switchEnabled': device.switchEnabled,
               'receiveLabel': device.receiveLabel,
+              'delayMs': device.delayMs,
+              'syncLabel': device.syncLabel,
             },
         ],
       });

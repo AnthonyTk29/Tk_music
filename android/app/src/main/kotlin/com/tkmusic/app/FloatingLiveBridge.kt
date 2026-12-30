@@ -351,13 +351,19 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         val transmitting = call.argument<Boolean>("transmitting") ?: false
         val panelOpen = call.argument<Boolean>("panelOpen") ?: false
         val count = call.argument<Number>("receivingCount")?.toInt() ?: 0
+        val listening = call.argument<Boolean>("listening") ?: false
+        val listenText = call.argument<String>("listenText") ?: ""
+        BubbleForegroundService.updateText(
+            activity,
+            if (listenText.isNotEmpty()) listenText else "La burbuja está visible. Toca para abrir la app.",
+        )
         main.post {
-            ensureBubble(transmitting, count)
+            ensureBubble(transmitting, count, listening)
             if (panelOpen) showPanel(call) else hidePanel()
         }
     }
 
-    private fun ensureBubble(transmitting: Boolean, count: Int) {
+    private fun ensureBubble(transmitting: Boolean, count: Int, listening: Boolean = false) {
         val host = activity.applicationContext
         val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (bubble == null) {
@@ -380,7 +386,7 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         // La vista puede haber sobrevivido a la Activity anterior. El toque
         // se vuelve a enlazar al despachador, sin crear otra burbuja.
         bubble?.let { bindBubbleTouches(it, wm) }
-        (bubble as? OrbitalBubbleView)?.bind(transmitting, count)
+        (bubble as? OrbitalBubbleView)?.bind(transmitting, count, listening)
     }
 
     private fun bindBubbleTouches(view: View, wm: WindowManager) {
@@ -450,10 +456,20 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
             onTransmit = { BubbleOverlayStore.dispatcher.dispatch("transmit") },
             onClose = { BubbleOverlayStore.dispatcher.dispatch("closePanel") },
             onConnect = { BubbleOverlayStore.dispatcher.dispatch("connect") },
+            onDelay = { id, delay ->
+                BubbleOverlayStore.dispatcher.dispatch("delay", mapOf("id" to id, "delayMs" to delay))
+            },
+            onAutoSync = { enabled ->
+                BubbleOverlayStore.dispatcher.dispatch("autosync", mapOf("enabled" to enabled))
+            },
+            onResync = { BubbleOverlayStore.dispatcher.dispatch("resync") },
         )
+        val showSync = call.argument<Boolean>("showSync") ?: false
+        val autoSync = call.argument<Boolean>("autoSync") ?: true
+        val listenText = call.argument<String>("listenText")
         column.bind(
             transmitting, count, source, status, devices, canTransmit, showConnect,
-            transportLabel, receivingFrom, receiveLevel,
+            transportLabel, listenText ?: receivingFrom, receiveLevel, showSync, autoSync,
         )
         val width = (host.resources.displayMetrics.widthPixels * 0.86f).toInt()
         val params = WindowManager.LayoutParams(

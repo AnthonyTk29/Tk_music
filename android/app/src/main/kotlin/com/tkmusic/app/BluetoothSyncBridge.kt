@@ -838,6 +838,13 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
             conn.cancelOutgoing = true
             conn.writer?.close()
             try { conn.socket.close() } catch (_: Exception) {}
+            emit(
+                mapOf(
+                    "type" to "disconnected",
+                    "reason" to "saludo vencido",
+                    "address" to address
+                )
+            )
         }
         result.success(null)
     }

@@ -1,10 +1,12 @@
 package com.tkmusic.app
 
 import java.io.DataOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
@@ -25,6 +27,7 @@ class FrameWriteQueue(
     private val writer = thread(name = "frame-writer", isDaemon = true) { loop() }
 
     fun write(type: Int, payload: ByteArray, live: Boolean = false) {
+        if (!running) throw IOException("La conexión se cerró")
         // El audio no puede atascar el control: si ya hay paquetes en cola,
         // se tira el nuevo y el siguiente llega a tiempo.
         if (live && pendingLive.get() >= maxPendingLive) return
@@ -32,6 +35,9 @@ class FrameWriteQueue(
         val item = Item(type, payload, live, done)
         if (live) pendingLive.incrementAndGet()
         queue.put(item)
+        if (!running) {
+            fail(item, IOException("La conexión se cerró"))
+        }
         done.await()
         item.error?.let { throw it }
     }
@@ -39,6 +45,10 @@ class FrameWriteQueue(
     fun close() {
         running = false
         writer.interrupt()
+        while (true) {
+            val item = queue.poll() ?: break
+            fail(item, IOException("La conexión se cerró"))
+        }
     }
 
     private fun loop() {
@@ -48,26 +58,44 @@ class FrameWriteQueue(
             } catch (_: InterruptedException) {
                 null
             } ?: continue
+            if (!running) {
+                fail(item, IOException("La conexión se cerró"))
+                continue
+            }
             try {
                 out.writeByte(item.type)
                 out.writeInt(item.payload.size)
                 out.write(item.payload)
                 out.flush()
+                item.complete(null)
             } catch (e: Exception) {
-                item.error = e
-            } finally {
-                if (item.live) pendingLive.decrementAndGet()
-                item.done.countDown()
+                item.complete(e)
             }
+        }
+        while (true) {
+            val item = queue.poll() ?: break
+            fail(item, IOException("La conexión se cerró"))
         }
     }
 
-    private class Item(
+    private fun fail(item: Item, error: IOException) {
+        item.complete(error)
+    }
+
+    private inner class Item(
         val type: Int,
         val payload: ByteArray,
         val live: Boolean,
         val done: CountDownLatch,
     ) {
         var error: Exception? = null
+        private val finished = AtomicBoolean(false)
+
+        fun complete(failure: Exception?) {
+            if (!finished.compareAndSet(false, true)) return
+            error = failure
+            if (live) pendingLive.decrementAndGet()
+            done.countDown()
+        }
     }
 }

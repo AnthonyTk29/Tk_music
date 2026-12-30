@@ -185,12 +185,14 @@ void main() {
       capture: _Capture(),
       sink: hostSink,
       localName: 'Sala',
+      playoutDelayMs: 0,
     );
     final guestLive = LiveStreamSession(
       link: first,
       capture: _Capture(),
       sink: guestSink,
       localName: 'Uno',
+      playoutDelayMs: 0,
     );
     host.attachLive(hostLive);
     first.attachLive(guestLive);
@@ -213,6 +215,7 @@ void main() {
       capture: _Capture(),
       sink: lateSink,
       localName: 'Dos',
+      playoutDelayMs: 0,
     );
     late.attachLive(lateLive);
     await _settle();

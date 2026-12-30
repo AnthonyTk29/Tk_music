@@ -16,6 +16,8 @@ struct BubbleDevice {
   bool supports_live = true;
   bool switch_enabled = true;
   std::string receive_label;
+  int delay_ms = 0;
+  std::string sync_label;
 };
 
 struct BubbleSnapshot {
@@ -29,6 +31,9 @@ struct BubbleSnapshot {
   std::string transport_label;
   std::string receiving_from;
   int receive_level = 0;
+  bool listening = false;
+  bool show_sync = false;
+  bool auto_sync = true;
   std::vector<BubbleDevice> devices;
 };
 

@@ -11,6 +11,7 @@ import 'package:tk_music/core/errors/app_error_code.dart';
 import 'package:tk_music/core/errors/app_exception.dart';
 import 'package:tk_music/domain/entities/song.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
+import 'package:tk_music/domain/sync/clock_offset.dart';
 
 import 'bluetooth_sync_bridge.dart';
 import 'wifi_sync_transport.dart';
@@ -291,7 +292,8 @@ class PartySyncEngine extends ChangeNotifier {
   Timer? _clockRefreshTimer;
 
   /// Mediciones de reloj de la ronda en curso: (diferencia, ida y vuelta).
-  final List<(int offset, int rtt)> _clockSamples = [];
+  final _clockEstimator = ClockOffsetEstimator();
+  int _clockSampleCount = 0;
   bool _clockRoundOpen = false;
 
   static const maxGuests = 6;
@@ -1621,7 +1623,8 @@ class PartySyncEngine extends ChangeNotifier {
   Future<void> _runClockSync() async {
     if (_clockSyncRunning) return;
     _clockSyncRunning = true;
-    _clockSamples.clear();
+    _clockEstimator.reset();
+    _clockSampleCount = 0;
     _clockRoundOpen = true;
     try {
       for (var i = 0; i < _clockPings; i++) {
@@ -1642,25 +1645,22 @@ class PartySyncEngine extends ChangeNotifier {
     final t1 = payload['t1'] as int;
     final t2 = payload['t2'] as int;
     final t3 = _nowMs;
-    final rtt = (t3 - t0) - (t2 - t1);
-    if (rtt < 0) return;
-    _clockSamples.add((((t1 - t0) + (t2 - t3)) ~/ 2, rtt));
-    if (_clockSamples.length >= _clockPings) _finishClockRound();
+    if (!_clockEstimator.addRoundTrip(t0: t0, t1: t1, t2: t2, t3: t3)) return;
+    _clockSampleCount++;
+    if (_clockSampleCount >= _clockPings) _finishClockRound();
   }
 
   /// Cierra la ronda: la diferencia de reloj sale del promedio de las 3
   /// mediciones más rápidas.
   void _finishClockRound() {
-    if (!_clockRoundOpen || _clockSamples.isEmpty) return;
+    if (!_clockRoundOpen) return;
+    final sample = _clockEstimator.finish();
+    if (sample == null) return;
     _clockRoundOpen = false;
-    final best = [..._clockSamples]..sort((a, b) => a.$2.compareTo(b.$2));
-    _clockSamples.clear();
-    final top = best.take(3).toList();
-    final offset =
-        (top.map((s) => s.$1).reduce((a, b) => a + b) / top.length).round();
-    clockRttMs = top.first.$2;
+    _clockSampleCount = 0;
+    clockRttMs = sample.rttMs;
     final first = _clockOffset == null;
-    _clockOffset = Duration(milliseconds: offset);
+    _clockOffset = Duration(milliseconds: sample.offsetMs);
     if (first) {
       _clockRefreshTimer?.cancel();
       _clockRefreshTimer = Timer.periodic(_clockRefreshInterval, (_) {
