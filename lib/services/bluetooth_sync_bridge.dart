@@ -64,6 +64,13 @@ class MessageEvent extends BluetoothSyncEvent {
   final String address;
 }
 
+/// Un paquete de audio en vivo (frame 6). El payload ya viene armado.
+class LiveFrameEvent extends BluetoothSyncEvent {
+  LiveFrameEvent(this.packet, this.address);
+  final Uint8List packet;
+  final String address;
+}
+
 /// Empezó a llegar un archivo: ya existe en [path] (con su tamaño final) y
 /// se va llenando a medida que llegan los trozos — lo usa el streaming para
 /// reproducir antes de tenerlo completo.
@@ -189,6 +196,7 @@ class BluetoothSyncService implements SyncTransport {
             jsonDecode(map['json'] as String) as Map<String, dynamic>,
             address,
           ),
+        'live' => LiveFrameEvent(_liveBytes(map['packet']), address),
         'file_started' => FileStartedEvent(
             transferId: map['transferId'] as String? ?? '',
             path: map['path'] as String,
@@ -364,7 +372,21 @@ class BluetoothSyncService implements SyncTransport {
   }
 
   @override
+  Future<void> sendLiveTo(String address, List<int> packet) {
+    return _channel.invokeMethod('sendLiveTo', {
+      'address': address,
+      'packet': packet is Uint8List ? packet : Uint8List.fromList(packet),
+    });
+  }
+
+  @override
   Future<void> disconnect() => _channel.invokeMethod('disconnect');
+
+  static Uint8List _liveBytes(Object? raw) {
+    if (raw is Uint8List) return raw;
+    if (raw is List) return Uint8List.fromList(raw.cast<int>());
+    return Uint8List(0);
+  }
 
   static Map<String, dynamic> _decodeMeta(Object? raw) {
     if (raw is! String || raw.isEmpty) return const {};
