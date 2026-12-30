@@ -163,6 +163,12 @@ class FloatingLivePlugin {
     const std::string source = text("sourceLabel");
     if (!source.empty()) snapshot.source_label = source;
     snapshot.status = text("status");
+    snapshot.transport_label = text("transportLabel");
+    snapshot.receiving_from = text("receivingFrom");
+    auto level = map.find(EncodableValue("receiveLevel"));
+    if (level != map.end()) {
+      if (const auto* value = std::get_if<int32_t>(&level->second)) snapshot.receive_level = *value;
+    }
     auto devices = map.find(EncodableValue("devices"));
     if (devices != map.end()) {
       if (const auto* list = std::get_if<flutter::EncodableList>(&devices->second)) {
@@ -188,6 +194,12 @@ class FloatingLivePlugin {
           }
           if (const auto* value = field("supportsLive")) {
             if (const auto* flag_value = std::get_if<bool>(value)) device.supports_live = *flag_value;
+          }
+          if (const auto* value = field("switchEnabled")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.switch_enabled = *flag_value;
+          }
+          if (const auto* value = field("receiveLabel")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.receive_label = *text_value;
           }
           snapshot.devices.push_back(std::move(device));
         }

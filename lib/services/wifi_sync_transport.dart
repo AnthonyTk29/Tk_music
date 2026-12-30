@@ -190,6 +190,49 @@ class WifiSyncService implements SyncTransport {
     }
   }
 
+  /// Direcciones de Wi-Fi o de la zona Wi-Fi. Deja fuera los datos móviles.
+  static Future<List<String>> localWifiAddresses() async {
+    try {
+      final interfaces =
+          await NetworkInterface.list(type: InternetAddressType.IPv4);
+      final preferred = <String>[];
+      final other = <String>[];
+      for (final interface in interfaces) {
+        final name = interface.name.toLowerCase();
+        if (_isMobileOrVirtual(name)) continue;
+        final wifiLike = name.contains('wlan') ||
+            name.contains('wifi') ||
+            name.contains('ap') ||
+            name.contains('swlan') ||
+            name.startsWith('en') ||
+            name.contains('ethernet');
+        for (final address in interface.addresses) {
+          if (address.isLoopback || address.isLinkLocal) continue;
+          (wifiLike ? preferred : other).add(address.address);
+        }
+      }
+      return [...preferred, ...other];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static bool _isMobileOrVirtual(String name) {
+    const blocked = [
+      'virtual',
+      'vethernet',
+      'vmware',
+      'rmnet',
+      'ccmni',
+      'mobile',
+      'radio',
+      'pdp',
+      'wwan',
+      'clat',
+    ];
+    return blocked.any(name.contains);
+  }
+
   // ---------------------------------------------------------------------
   // Invitado
   // ---------------------------------------------------------------------

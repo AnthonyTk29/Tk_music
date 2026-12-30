@@ -7,7 +7,11 @@ class LiveDevice {
     this.enabled = true,
     this.volume = 80,
     this.connected = true,
-  });
+    String? linkState,
+    String? receiveLabel,
+  })  : linkState = linkState ?? (supportsLive ? 'ready' : 'checking'),
+        receiveLabel =
+            receiveLabel ?? (supportsLive ? 'Listo' : 'Comprobando...');
 
   /// Dirección de la conexión (anfitrión) o `host` / id del roster (invitado).
   final String id;
@@ -24,9 +28,20 @@ class LiveDevice {
 
   bool connected;
 
+  /// checking, ready o incompatible.
+  String linkState;
+
+  /// Texto del panel: Listo, Recibiendo sonido, etc.
+  String receiveLabel;
+
+  /// El interruptor se puede tocar mientras el equipo esté conectado y
+  /// no haya respondido con una versión incompatible.
+  bool get switchEnabled => connected && linkState != 'incompatible';
+
   /// Recibe audio solo si está conectado, la versión lo entiende y el
   /// interruptor está prendido.
-  bool get receivesLive => connected && supportsLive && enabled;
+  bool get receivesLive =>
+      connected && supportsLive && enabled && linkState == 'ready';
 
   LiveDevice copy() => LiveDevice(
         id: id,
@@ -35,6 +50,8 @@ class LiveDevice {
         enabled: enabled,
         volume: volume,
         connected: connected,
+        linkState: linkState,
+        receiveLabel: receiveLabel,
       );
 }
 
@@ -83,6 +100,8 @@ class LiveDeviceSelection {
           enabled: current.enabled,
           volume: current.volume,
           connected: true,
+          linkState: incoming.linkState,
+          receiveLabel: incoming.receiveLabel,
         );
       }
     }
@@ -93,7 +112,10 @@ class LiveDeviceSelection {
 
   void setEnabled(String id, bool enabled) {
     final device = _devices[id];
-    if (device == null || !device.supportsLive) return;
+    // La intención se guarda aunque todavía falte la confirmación.
+    // Solo se ignora si la otra versión ya respondió y no sirve.
+    if (device == null || !device.connected) return;
+    if (device.linkState == 'incompatible') return;
     device.enabled = enabled;
   }
 

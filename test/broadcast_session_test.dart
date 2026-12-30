@@ -126,7 +126,7 @@ class _Sink implements LiveAudioSink {
   Future<void> stop() async {}
 }
 
-Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 20));
+Future<void> _settle() => Future<void>.delayed(const Duration(milliseconds: 80));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();

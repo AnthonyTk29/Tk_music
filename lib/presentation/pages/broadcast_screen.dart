@@ -26,7 +26,10 @@ import 'package:tk_music/services/wifi_sync_transport.dart';
 /// Transmitir el sonido del equipo. Módulo aparte de Sincronizar: no pide
 /// canciones ni usa su cola.
 class BroadcastScreen extends StatefulWidget {
-  const BroadcastScreen({super.key});
+  const BroadcastScreen({super.key, this.debugSession});
+
+  /// Solo para pruebas y capturas: muestra una sesión ya enlazada.
+  final BroadcastSession? debugSession;
 
   @override
   State<BroadcastScreen> createState() => _BroadcastScreenState();
@@ -49,7 +52,8 @@ class _BroadcastScreenState extends State<BroadcastScreen>
   @override
   void initState() {
     super.initState();
-    final current = BroadcastSession.active ?? BroadcastSession.held;
+    final current =
+        widget.debugSession ?? BroadcastSession.active ?? BroadcastSession.held;
     if (current != null && current.isActive) {
       current.reclaim();
       _session = current;
@@ -87,7 +91,9 @@ class _BroadcastScreenState extends State<BroadcastScreen>
     _joinCode.dispose();
     final session = _session;
     session?.removeListener(_onSession);
-    if (session != null &&
+    if (widget.debugSession != null) {
+      // La prueba o la captura es dueña de la sesión.
+    } else if (session != null &&
         FloatingModeSettings.instance.enabled &&
         session.isActive) {
       session.hold();
@@ -163,7 +169,7 @@ class _BroadcastScreenState extends State<BroadcastScreen>
         return;
       }
     } else {
-      final addresses = await WifiSyncService.localAddresses();
+      final addresses = await WifiSyncService.localWifiAddresses();
       if (addresses.isEmpty) {
         if (mounted) {
           setState(() {
@@ -444,6 +450,13 @@ class _BroadcastScreenState extends State<BroadcastScreen>
         if (_permissionError != null) ...[
           const SizedBox(height: 8),
           Text(_permissionError!, style: TextStyle(color: theme.colorScheme.error)),
+          TextButton(
+            onPressed: () {
+              setState(() => _permissionError = null);
+              if (!_useWifi) unawaited(_loadDevices());
+            },
+            child: const Text('Reintentar'),
+          ),
         ],
         if (_error != null) ...[
           const SizedBox(height: 8),
@@ -525,8 +538,26 @@ class _BroadcastScreenState extends State<BroadcastScreen>
                   (session.isGuest && session.isActive)
                   ? 'Ya están enlazados. Puedes abrir otra app y tocar Transmitir, '
                       'o hacerlo desde aquí. No hace falta elegir una canción.'
-                  : 'Falta que el otro dispositivo se una. Muéstrale el QR o el código.',
+                  : 'Falta que el otro dispositivo confirme el enlace. Muéstrale el QR o el código.',
             ),
+            const SizedBox(height: 8),
+            Text(
+              session.diagnostic,
+              key: const ValueKey('broadcast-diagnostic'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (live?.receiving == true) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Recibiendo sonido de ${live!.receivingFrom ?? 'el otro equipo'}',
+                key: const ValueKey('receiving-from'),
+              ),
+              const SizedBox(height: 6),
+              LinearProgressIndicator(
+                key: const ValueKey('receive-level'),
+                value: (live.receiveLevel.clamp(0, 100)) / 100,
+              ),
+            ],
             if (session.isHost && session.hostingReady) ...[
               const SizedBox(height: 16),
               BroadcastHostInvite(
@@ -543,8 +574,9 @@ class _BroadcastScreenState extends State<BroadcastScreen>
               for (final device in devices)
                 SwitchListTile(
                   title: Text(device.name),
+                  subtitle: Text(device.receiveLabel),
                   value: device.enabled,
-                  onChanged: device.supportsLive
+                  onChanged: device.switchEnabled
                       ? (value) => live?.setDeviceEnabled(device.id, value)
                       : null,
                 ),
@@ -564,13 +596,21 @@ class _BroadcastScreenState extends State<BroadcastScreen>
             ),
             const SizedBox(height: 8),
             FilledButton(
-              onPressed: live == null
+              onPressed: live == null ||
+                      (!live.transmitting && live.selection.receivingCount == 0)
                   ? null
                   : () => unawaited(live.transmitting
                       ? live.stopTransmit()
                       : live.startTransmit()),
               child: Text(live?.transmitting == true ? 'Detener' : 'Transmitir'),
             ),
+            if (live != null &&
+                !live.transmitting &&
+                live.selection.receivingCount == 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(live.transmitHint),
+              ),
             const SizedBox(height: 8),
             OutlinedButton(
               onPressed: _stop,

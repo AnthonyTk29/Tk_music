@@ -71,6 +71,21 @@ class _FakeLiveSession extends BubbleLiveSession {
   String get sourceLabel => 'Sonido del teléfono';
 
   @override
+  String get transportLabel => 'Wi-Fi';
+
+  @override
+  bool get receiving => false;
+
+  @override
+  String? get receivingFrom => null;
+
+  @override
+  int get receiveLevel => 0;
+
+  @override
+  String get transmitHint => '';
+
+  @override
   Future<void> refreshDevices() async {}
 
   @override

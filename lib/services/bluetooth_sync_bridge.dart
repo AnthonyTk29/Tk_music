@@ -341,7 +341,10 @@ class BluetoothSyncService implements SyncTransport {
       _channel.invokeMethod('connectToDevice', {
         'address': address,
         'uuid': serviceUuid,
-        'channel': channelHints[address.toUpperCase()] ?? windowsChannel,
+        // El canal directo solo va si el QR lo trajo (anfitrión Windows).
+        // Entre teléfonos Android el servicio se busca por UUID.
+        if (channelHints[address.toUpperCase()] != null)
+          'channel': channelHints[address.toUpperCase()],
       });
 
   /// Le manda un archivo a un invitado. Viaja en trozos: mientras tanto los

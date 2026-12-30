@@ -43,10 +43,26 @@ class LivePanelView(
         devices: List<Map<String, Any?>>,
         canTransmit: Boolean = receivingCount > 0,
         showConnect: Boolean = devices.none { it["connected"] != false },
+        transportLabel: String = "",
+        receivingFrom: String? = null,
+        receiveLevel: Int = 0,
     ) {
         removeAllViews()
         addView(header())
-        addView(sourceRow(sourceLabel))
+        addView(sourceRow(sourceLabel, transportLabel))
+        if (!receivingFrom.isNullOrEmpty()) {
+            addView(TextView(context).apply {
+                text = "Recibiendo sonido de $receivingFrom"
+                setTextColor(Color.parseColor("#7EC8FF"))
+                textSize = 13f
+                setPadding(0, dp(8), 0, dp(4))
+            })
+            addView(android.widget.ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progress = receiveLevel.coerceIn(0, 100)
+                progressTintList = ColorStateList.valueOf(Color.parseColor("#3FD3FF"))
+            })
+        }
         addView(section("DISPOSITIVOS CONECTADOS · ${devices.count { it["connected"] != false }}"))
         if (showConnect) {
             addView(TextView(context).apply {
@@ -119,7 +135,7 @@ class LivePanelView(
         return row
     }
 
-    private fun sourceRow(sourceLabel: String): LinearLayout {
+    private fun sourceRow(sourceLabel: String, transportLabel: String): LinearLayout {
         val row = LinearLayout(context).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -131,11 +147,13 @@ class LivePanelView(
             textSize = 13f
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         })
-        row.addView(TextView(context).apply {
-            text = "Wi-Fi"
-            setTextColor(Color.parseColor("#7EC8FF"))
-            textSize = 12f
-        })
+        if (transportLabel.isNotEmpty()) {
+            row.addView(TextView(context).apply {
+                text = transportLabel
+                setTextColor(Color.parseColor("#7EC8FF"))
+                textSize = 12f
+            })
+        }
         return row
     }
 
@@ -151,6 +169,8 @@ class LivePanelView(
         val name = device["name"] as? String ?: id
         val enabled = device["enabled"] as? Boolean ?: true
         val live = device["supportsLive"] as? Boolean ?: false
+        val switchOn = device["switchEnabled"] as? Boolean ?: (device["connected"] != false)
+        val receiveLabel = device["receiveLabel"] as? String
         val volume = (device["volume"] as? Number)?.toInt() ?: 80
         val row = LinearLayout(context).apply {
             orientation = VERTICAL
@@ -178,15 +198,16 @@ class LivePanelView(
         })
         labels.addView(TextView(context).apply {
             text = when {
-                !live -> "Actualiza TK Music en ese equipo"
-                enabled -> "Conectado"
-                else -> "Conectado · apagado para esta transmisión"
+                !receiveLabel.isNullOrEmpty() -> receiveLabel
+                !enabled -> "Apagado"
+                live -> "Listo"
+                else -> "Comprobando..."
             }
             setTextColor(Color.parseColor("#A0AABE"))
             textSize = 12f
         })
         top.addView(labels)
-        top.addView(DeviceSwitch(context, enabled && live, live) { checked ->
+        top.addView(DeviceSwitch(context, enabled, switchOn) { checked ->
             onToggle(id, checked)
         })
         row.addView(top)
@@ -198,7 +219,7 @@ class LivePanelView(
             max = 100
             progress = volume
             isEnabled = enabled && live
-            visibility = if (enabled && live) View.VISIBLE else View.INVISIBLE
+            visibility = if (enabled && switchOn) View.VISIBLE else View.INVISIBLE
             progressTintList = ColorStateList.valueOf(Color.parseColor("#3FD3FF"))
             thumbTintList = ColorStateList.valueOf(Color.WHITE)
             progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#31405C"))

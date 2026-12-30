@@ -63,7 +63,7 @@ class BroadcastJoinCode {
         message: 'Ese código Wi-Fi no es válido. Usa la forma 192.168.1.10:47820.',
       );
     }
-    if (text.contains('://') || text.contains(' ')) {
+    if (text.contains('://')) {
       return const BroadcastJoinInput._(
         kind: BroadcastJoinKind.invalid,
         message: 'Ese código no es de Transmitir sonido.',

@@ -64,6 +64,9 @@ class OverlaySnapshot {
     required this.status,
     required this.canTransmit,
     this.showConnect = false,
+    this.transportLabel = '',
+    this.receivingFrom,
+    this.receiveLevel = 0,
   });
 
   final bool transmitting;
@@ -76,6 +79,15 @@ class OverlaySnapshot {
 
   /// Sin dispositivos: el panel muestra "Conectar dispositivos".
   final bool showConnect;
+
+  /// Bluetooth o Wi-Fi. Vacío si todavía no hay enlace.
+  final String transportLabel;
+
+  /// En el receptor: de quién llega el sonido.
+  final String? receivingFrom;
+
+  /// Nivel 0–100 del sonido que está llegando.
+  final int receiveLevel;
 }
 
 class OverlayDevice {
@@ -86,6 +98,8 @@ class OverlayDevice {
     required this.volume,
     required this.supportsLive,
     required this.connected,
+    this.switchEnabled = true,
+    this.receiveLabel = '',
   });
 
   final String id;
@@ -94,6 +108,8 @@ class OverlayDevice {
   final int volume;
   final bool supportsLive;
   final bool connected;
+  final bool switchEnabled;
+  final String receiveLabel;
 }
 
 /// Captura que no hace nada: Linux/macOS, tests, o un equipo sin soporte.

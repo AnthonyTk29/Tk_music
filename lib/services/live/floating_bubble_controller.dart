@@ -162,15 +162,21 @@ class FloatingBubbleController extends ChangeNotifier
     final connected = live?.selection.connectedCount ?? 0;
     final receiving = live?.selection.receivingCount ?? 0;
     final transmitting = live?.transmitting ?? false;
-    final status = live?.statusMessage ??
-        (connected == 0
-            ? 'No hay dispositivos conectados.'
-            : '');
+    final receivingNow = live?.receiving == true;
+    final status = receivingNow
+        ? 'Recibiendo sonido de ${live!.receivingFrom ?? 'el otro equipo'}'
+        : (live?.statusMessage ??
+            (connected == 0
+                ? 'No hay dispositivos conectados.'
+                : (live?.transmitHint ?? '')));
     await _overlay.show(OverlaySnapshot(
       transmitting: transmitting,
       panelOpen: bubble.panelOpen,
       receivingCount: receiving,
       sourceLabel: live?.sourceLabel ?? 'Sonido del teléfono',
+      transportLabel: connected == 0 ? '' : (live?.transportLabel ?? ''),
+      receivingFrom: receivingNow ? live?.receivingFrom : null,
+      receiveLevel: live?.receiveLevel ?? 0,
       devices: [
         for (final device in devices)
           OverlayDevice(
@@ -180,6 +186,8 @@ class FloatingBubbleController extends ChangeNotifier
             volume: device.volume,
             supportsLive: device.supportsLive,
             connected: device.connected,
+            switchEnabled: device.switchEnabled,
+            receiveLabel: device.receiveLabel,
           ),
       ],
       status: status,

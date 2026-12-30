@@ -23,6 +23,11 @@ abstract class BubbleLiveSession extends ChangeNotifier {
   bool get transmitting;
   String? get statusMessage;
   String get sourceLabel;
+  String get transportLabel;
+  bool get receiving;
+  String? get receivingFrom;
+  int get receiveLevel;
+  String get transmitHint;
 
   Future<void> refreshDevices();
   Future<void> setDeviceEnabled(String id, bool enabled);
@@ -41,6 +46,8 @@ class LiveStreamSession extends BubbleLiveSession {
     required SystemAudioCapture capture,
     required LiveAudioSink sink,
     this.localName = 'Este dispositivo',
+    this.statusInterval = const Duration(seconds: 1),
+    this.statusTimeout = const Duration(milliseconds: 2500),
   })  : _capture = capture,
         _sink = sink {
     link.onLiveFrame = _onLiveFrame;
@@ -51,6 +58,8 @@ class LiveStreamSession extends BubbleLiveSession {
 
   final LiveLink link;
   final String localName;
+  final Duration statusInterval;
+  final Duration statusTimeout;
   final SystemAudioCapture _capture;
   final LiveAudioSink _sink;
 
@@ -67,6 +76,9 @@ class LiveStreamSession extends BubbleLiveSession {
 
   StreamSubscription<Uint8List>? _captureSub;
   Timer? _playTimer;
+  Timer? _statusTimer;
+  Timer? _capsTimer;
+  Timer? _expireTimer;
   PcmFramer? _framer;
   LiveAudioFormat? _wireFormat;
   String? _outgoingStreamId;
@@ -77,11 +89,57 @@ class LiveStreamSession extends BubbleLiveSession {
   bool _playingLive = false;
   bool _disposed = false;
   final Set<String> _livePeers = {};
+  final Set<String> _incompatible = {};
+  final Map<String, _PeerReceive> _peerReceive = {};
   List<({String id, String name, bool live})> _roster = const [];
+  DateTime? _lastIncomingPacket;
+  int _incomingLevel = 0;
+  bool _incomingPackets = false;
+  DateTime? _transmitStarted;
+  DateTime? _lastStatusSent;
+  bool _reportedPackets = false;
 
   @override
   bool get transmitting => _outgoingStreamId != null;
-  bool get receiving => _incomingStreamId != null;
+  @override
+  bool get receiving => _incomingStreamId != null && _playingLive;
+
+  @override
+  String get transportLabel => link.transportLabel;
+
+  @override
+  String? get receivingFrom {
+    if (!receiving) return null;
+    if (link.isGuest) return link.hostName ?? 'el anfitrión';
+    final from = _incomingFrom;
+    if (from == null) return localName;
+    for (final guest in link.guests) {
+      if (guest.address == from) return guest.name;
+    }
+    return from;
+  }
+
+  @override
+  int get receiveLevel => receiving ? _incomingLevel : 0;
+
+  @override
+  String get transmitHint {
+    if (selection.connectedCount == 0) {
+      return 'No hay otros dispositivos conectados.';
+    }
+    if (selection.devices.any((device) =>
+        device.connected && device.linkState == 'checking')) {
+      return 'Falta que el otro equipo confirme que puede recibir el sonido.';
+    }
+    if (selection.devices.any((device) =>
+        device.connected && device.linkState == 'incompatible')) {
+      return 'Hay un equipo con una versión que no puede recibir este sonido.';
+    }
+    if (selection.receivingCount == 0) {
+      return 'Enciende al menos un dispositivo listo para transmitir.';
+    }
+    return '';
+  }
 
   LiveDelayEstimate get delayEstimate => link.isWifi
       ? LiveDelayEstimate.wifi(buffer: jitter)
@@ -100,6 +158,7 @@ class LiveStreamSession extends BubbleLiveSession {
 
   Future<void> openPanel() async {
     bubble.openPanel();
+    await _announce();
     await _refreshDevices();
     notifyListeners();
   }
@@ -112,7 +171,14 @@ class LiveStreamSession extends BubbleLiveSession {
   @override
   Future<void> setDeviceEnabled(String id, bool enabled) async {
     selection.setEnabled(id, enabled);
-    await _publishTargets();
+    final device = selection[id];
+    if (device != null && device.linkState != 'ready') {
+      device.receiveLabel = 'Comprobando...';
+      await _announce();
+      await _requestCaps(id);
+    }
+    if (transmitting) await _publishTargets();
+    await _refreshDevices();
     notifyListeners();
   }
 
@@ -139,9 +205,7 @@ class LiveStreamSession extends BubbleLiveSession {
     silence.reset();
     await _refreshDevices();
     if (selection.receivingCount == 0) {
-      statusMessage = selection.connectedCount == 0
-          ? 'No hay otros dispositivos conectados.'
-          : 'Elige al menos un dispositivo que pueda recibir el vivo.';
+      statusMessage = transmitHint;
       notifyListeners();
       return;
     }
@@ -183,7 +247,10 @@ class LiveStreamSession extends BubbleLiveSession {
       unawaited(stopTransmit());
     });
     bubble.startTransmitting();
+    _transmitStarted = DateTime.now();
+    _expireTimer ??= Timer.periodic(statusInterval, (_) => _expireStatuses());
     statusMessage = null;
+    unawaited(_refreshDevices());
     notifyListeners();
   }
 
@@ -203,8 +270,13 @@ class LiveStreamSession extends BubbleLiveSession {
       );
     }
     bubble.stopTransmitting();
-    if (!_disposed) notifyListeners();
-      }
+    _transmitStarted = null;
+    _peerReceive.clear();
+    if (!_disposed) {
+      unawaited(_refreshDevices());
+      notifyListeners();
+    }
+  }
 
   void _onCaptured(Uint8List chunk) {
     final framer = _framer;
@@ -266,6 +338,15 @@ class LiveStreamSession extends BubbleLiveSession {
     if (link.isHost && _incomingFrom != null && event.address != _incomingFrom) {
       return;
     }
+    _lastIncomingPacket = DateTime.now();
+    _incomingPackets = true;
+    _incomingLevel = _levelOf(packet.pcm);
+    final lastStatus = _lastStatusSent;
+    if (!_reportedPackets ||
+        lastStatus == null ||
+        DateTime.now().difference(lastStatus) >= statusInterval) {
+      unawaited(_sendStatus());
+    }
     jitter.push(packet);
   }
 
@@ -283,8 +364,14 @@ class LiveStreamSession extends BubbleLiveSession {
       case LiveProtocol.caps:
         final version = LiveProtocol.parseCapsVersion(message);
         if (version != null) {
-          _livePeers.add(from);
-          link.liveVersions[from] = version;
+          if (version > LiveProtocol.version) {
+            _incompatible.add(from);
+            _livePeers.remove(from);
+          } else {
+            _incompatible.remove(from);
+            _livePeers.add(from);
+            link.liveVersions[from] = version;
+          }
           unawaited(_refreshDevices());
           if (link.isHost) {
             unawaited(_sendRoster());
@@ -317,6 +404,17 @@ class LiveStreamSession extends BubbleLiveSession {
           } else if (!_playingLive) {
             unawaited(_resumePlayback());
           }
+        }
+      case LiveProtocol.status:
+        final status = LiveProtocol.parseStatus(message);
+        if (status != null && status.streamId == _outgoingStreamId) {
+          _peerReceive[from] = _PeerReceive(
+            at: DateTime.now(),
+            packets: status.packets,
+            playing: status.playing,
+            level: status.level,
+          );
+          unawaited(_refreshDevices());
         }
       case LiveProtocol.volume:
         final to = message['to'] as String?;
@@ -391,7 +489,10 @@ class LiveStreamSession extends BubbleLiveSession {
       const Duration(milliseconds: LiveAudioFormat.frameMs),
       (_) => _drainJitter(format),
     );
-    statusMessage = 'Recibiendo sonido en vivo';
+    statusMessage = 'Recibiendo sonido de ${receivingFrom ?? 'el otro equipo'}';
+    _statusTimer?.cancel();
+    _statusTimer = Timer.periodic(statusInterval, (_) => unawaited(_sendStatus()));
+    unawaited(_sendStatus());
     notifyListeners();
   }
 
@@ -428,8 +529,14 @@ class LiveStreamSession extends BubbleLiveSession {
     _playTimer = null;
     jitter.reset();
     _playingLive = false;
+    _statusTimer?.cancel();
+    _statusTimer = null;
+    _incomingPackets = false;
+    _incomingLevel = 0;
     await _sink.stop();
-    if (statusMessage == 'Recibiendo sonido en vivo') statusMessage = null;
+    if (statusMessage?.startsWith('Recibiendo sonido') == true) {
+      statusMessage = null;
+    }
     if (!_disposed) notifyListeners();
   }
 
@@ -442,6 +549,22 @@ class LiveStreamSession extends BubbleLiveSession {
     } else if (link.hostAddress != null) {
       await link.sendLiveControlTo(link.hostAddress!, message);
     }
+    _capsTimer ??= Timer.periodic(statusInterval, (_) {
+      if (_disposed) return;
+      final waiting = selection.devices.any(
+          (device) => device.connected && device.linkState == 'checking');
+      if (waiting || _livePeers.isEmpty) unawaited(_announce());
+    });
+  }
+
+  Future<void> _requestCaps(String id) async {
+    final message = LiveProtocol.capsMessage(name: localName);
+    if (link.isHost) {
+      await link.sendControlToGuest(id, message);
+      return;
+    }
+    final host = link.hostAddress;
+    if (host != null) await link.sendLiveControlTo(host, message);
   }
 
   Future<void> _sendRoster() async {
@@ -472,26 +595,15 @@ class LiveStreamSession extends BubbleLiveSession {
     final connected = <LiveDevice>[];
     if (link.isHost) {
       for (final guest in link.guests) {
-        connected.add(LiveDevice(
-          id: guest.address,
-          name: guest.name,
-          supportsLive: _livePeers.contains(guest.address),
-        ));
+        connected.add(_deviceFor(guest.address, guest.name));
       }
     } else {
       if (_roster.isEmpty && link.hostAddress != null) {
-        connected.add(LiveDevice(
-          id: 'host',
-          name: link.hostName ?? 'Anfitrión',
-          supportsLive: _livePeers.contains(link.hostAddress),
-        ));
+        connected.add(_deviceFor('host', link.hostName ?? 'Anfitrión',
+            confirmed: _livePeers.contains(link.hostAddress)));
       } else {
         for (final device in _roster) {
-          connected.add(LiveDevice(
-            id: device.id,
-            name: device.name,
-            supportsLive: device.live,
-          ));
+          connected.add(_deviceFor(device.id, device.name, confirmed: device.live));
         }
       }
     }
@@ -517,6 +629,7 @@ class LiveStreamSession extends BubbleLiveSession {
       unawaited(_announce());
       unawaited(_refreshDevices());
       if (link.isHost) unawaited(_sendRoster());
+      _expireTimer ??= Timer.periodic(statusInterval, (_) => _expireStatuses());
     }
   }
 
@@ -555,10 +668,28 @@ class LiveStreamSession extends BubbleLiveSession {
     );
     if (link.isHost) {
       for (final device in selection.devices) {
-        if (!device.connected || !device.supportsLive) continue;
+        if (!device.connected) continue;
         if (device.receivesLive) {
+          final format = _wireFormat;
+          if (format != null) {
+            await link.sendControlToGuest(
+              device.id,
+              LiveProtocol.startMessage(
+                streamId: streamId,
+                format: format,
+                targetIds: _targetIdsForWire(selection.receiverIds.toList()),
+              ),
+            );
+          }
           await link.sendControlToGuest(device.id, message);
-        } else {
+          await link.sendControlToGuest(
+            device.id,
+            LiveProtocol.volumeMessage(
+              streamId: streamId,
+              volume: device.volume,
+            ),
+          );
+        } else if (device.supportsLive) {
           await link.sendControlToGuest(
               device.id, LiveProtocol.stopMessage(streamId));
         }
@@ -606,14 +737,127 @@ class LiveStreamSession extends BubbleLiveSession {
 
   @override
   void dispose() {
+    if (_disposed) return;
     _disposed = true;
     link.onLiveFrame = null;
     link.onLiveControl = null;
     link.removeListener(_onEngine);
     _captureSub?.cancel();
     _playTimer?.cancel();
+    _statusTimer?.cancel();
+    _capsTimer?.cancel();
+    _expireTimer?.cancel();
     unawaited(_capture.stop());
     unawaited(_sink.stop());
     super.dispose();
   }
+
+  LiveDevice _deviceFor(String id, String name, {bool? confirmed}) {
+    final live = confirmed ?? _livePeers.contains(id);
+    final incompatible = _incompatible.contains(id) ||
+        (link.isGuest && id == 'host' && _incompatible.contains(link.hostAddress));
+    final state = incompatible
+        ? 'incompatible'
+        : (live ? 'ready' : 'checking');
+    final current = selection[id];
+    final enabled = current?.enabled ?? true;
+    return LiveDevice(
+      id: id,
+      name: name,
+      supportsLive: live && !incompatible,
+      enabled: enabled,
+      linkState: state,
+      receiveLabel: _labelFor(id, state, enabled),
+    );
+  }
+
+  String _labelFor(String id, String state, bool enabled) {
+    if (!enabled) return 'Apagado';
+    if (state == 'incompatible') {
+      return 'La versión de ese equipo no puede recibir este sonido';
+    }
+    if (state != 'ready') return 'Comprobando...';
+    if (!transmitting) return 'Listo';
+    final report = _peerReceive[id] ??
+        (link.isGuest && id == 'host' ? _peerReceive[link.hostAddress] : null);
+    final fresh = report != null &&
+        DateTime.now().difference(report.at) <= statusTimeout;
+    if (fresh) {
+      if (!report.packets || !report.playing) return 'No está recibiendo';
+      if (report.level >= 3) return 'Recibiendo sonido';
+      return 'Llega sin sonido (silencio)';
+    }
+    final started = _transmitStarted;
+    if (started != null && DateTime.now().difference(started) < statusTimeout) {
+      return 'Comprobando...';
+    }
+    return 'No está recibiendo';
+  }
+
+  void _expireStatuses() {
+    if (_disposed) return;
+    final before = selection.devices.map((device) => device.receiveLabel).join();
+    unawaited(_refreshDevices().then((_) {
+      final after = selection.devices.map((device) => device.receiveLabel).join();
+      if (before != after && !_disposed) notifyListeners();
+    }));
+  }
+
+  Future<void> _sendStatus() async {
+    final streamId = _incomingStreamId;
+    if (streamId == null || _disposed) return;
+    final lastStatus = _lastStatusSent;
+    if (_reportedPackets &&
+        lastStatus != null &&
+        DateTime.now().difference(lastStatus) < statusInterval) {
+      return;
+    }
+    _lastStatusSent = DateTime.now();
+    final last = _lastIncomingPacket;
+    final packets = last != null &&
+        DateTime.now().difference(last) <= statusTimeout &&
+        _incomingPackets;
+    final message = LiveProtocol.statusMessage(
+      streamId: streamId,
+      packets: packets,
+      playing: _playingLive,
+      level: packets ? _incomingLevel : 0,
+    );
+    _incomingPackets = false;
+    _reportedPackets = packets;
+    if (link.isHost) {
+      final from = _incomingFrom;
+      if (from != null) await link.sendControlToGuest(from, message);
+      return;
+    }
+    final host = link.hostAddress;
+    if (host != null) await link.sendLiveControlTo(host, message);
+  }
+
+  int _levelOf(Uint8List pcm) {
+    if (pcm.length < 2) return 0;
+    var sum = 0.0;
+    final samples = pcm.length ~/ 2;
+    final data = ByteData.sublistView(pcm);
+    for (var i = 0; i < samples; i++) {
+      final sample = data.getInt16(i * 2, Endian.little) / 32768.0;
+      sum += sample * sample;
+    }
+    final rms = math.sqrt(sum / samples);
+    return (rms * 140).clamp(0, 100).round();
+  }
+}
+
+class _PeerReceive {
+  const _PeerReceive({
+    required this.at,
+    required this.packets,
+    required this.playing,
+    required this.level,
+  });
+
+  final DateTime at;
+  final bool packets;
+  final bool playing;
+  final int level;
 }

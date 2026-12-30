@@ -41,6 +41,12 @@ void main() {
     expect(parsed.message, contains('Sincronizar'));
   });
 
+  test('un nombre Bluetooth con espacios se acepta', () {
+    final parsed = BroadcastJoinCode.parse('Infinix SMART 9');
+    expect(parsed.kind, BroadcastJoinKind.bluetoothName);
+    expect(parsed.bluetoothName, 'Infinix SMART 9');
+  });
+
   test('sin direcciones Wi-Fi no hay código de enlace', () {
     const invite = BroadcastInvite(
       transport: BroadcastTransport.wifi,

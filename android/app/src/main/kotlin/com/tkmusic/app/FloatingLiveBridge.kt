@@ -434,6 +434,9 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         val status = call.argument<String>("status") ?: ""
         val canTransmit = call.argument<Boolean>("canTransmit") ?: false
         val showConnect = call.argument<Boolean>("showConnect") ?: false
+        val transportLabel = call.argument<String>("transportLabel") ?: ""
+        val receivingFrom = call.argument<String>("receivingFrom")
+        val receiveLevel = call.argument<Number>("receiveLevel")?.toInt() ?: 0
         @Suppress("UNCHECKED_CAST")
         val devices = call.argument<List<Map<String, Any?>>>("devices") ?: emptyList()
         val column = LivePanelView(
@@ -448,7 +451,10 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
             onClose = { BubbleOverlayStore.dispatcher.dispatch("closePanel") },
             onConnect = { BubbleOverlayStore.dispatcher.dispatch("connect") },
         )
-        column.bind(transmitting, count, source, status, devices, canTransmit, showConnect)
+        column.bind(
+            transmitting, count, source, status, devices, canTransmit, showConnect,
+            transportLabel, receivingFrom, receiveLevel,
+        )
         val width = (host.resources.displayMetrics.widthPixels * 0.86f).toInt()
         val params = WindowManager.LayoutParams(
             width,

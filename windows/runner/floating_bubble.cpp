@@ -25,6 +25,8 @@ struct DeviceRow {
   bool enabled = true;
   int volume = 80;
   bool supports_live = true;
+  bool switch_enabled = true;
+  std::wstring receive_label;
 };
 
 HWND g_bubble = nullptr;
@@ -37,6 +39,9 @@ bool g_panel_open = false;
 int g_count = 0;
 std::wstring g_source = L"Sonido de la PC";
 std::wstring g_status;
+std::wstring g_transport;
+std::wstring g_receiving_from;
+int g_receive_level = 0;
 std::vector<DeviceRow> g_devices;
 POINT g_drag_start{};
 POINT g_window_start{};
@@ -86,6 +91,9 @@ void ReadSnapshot(const BubbleSnapshot& snapshot) {
   g_count = snapshot.receiving_count;
   g_source = Utf8ToWide(snapshot.source_label.empty() ? "Sonido de la PC" : snapshot.source_label);
   g_status = Utf8ToWide(snapshot.status);
+  g_transport = Utf8ToWide(snapshot.transport_label);
+  g_receiving_from = Utf8ToWide(snapshot.receiving_from);
+  g_receive_level = snapshot.receive_level;
   g_devices.clear();
   for (const auto& device : snapshot.devices) {
     DeviceRow row;
@@ -94,6 +102,8 @@ void ReadSnapshot(const BubbleSnapshot& snapshot) {
     row.enabled = device.enabled;
     row.volume = device.volume;
     row.supports_live = device.supports_live;
+    row.switch_enabled = device.switch_enabled;
+    row.receive_label = Utf8ToWide(device.receive_label);
     g_devices.push_back(std::move(row));
   }
 }
@@ -239,7 +249,8 @@ void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float 
 
 int PanelHeight() {
   const int connect = g_devices.empty() ? Scale(72) : 0;
-  return Scale(168) + connect + static_cast<int>(g_devices.size()) * Scale(78);
+  const int receiving = g_receiving_from.empty() ? 0 : Scale(36);
+  return Scale(168) + connect + receiving + static_cast<int>(g_devices.size()) * Scale(78);
 }
 
 void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
@@ -264,13 +275,28 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   graphics.DrawLine(&close_pen, close_x + Scale(12), close_y, close_x, close_y + Scale(12));
 
   graphics.DrawString(g_source.c_str(), -1, &body, Gdiplus::PointF(Scale(16) * 1.0f, Scale(42) * 1.0f), &muted);
-  graphics.DrawString(L"Wi-Fi", -1, &small, Gdiplus::PointF(width - Scale(52) * 1.0f, Scale(44) * 1.0f), &accent);
+  if (!g_transport.empty()) {
+    graphics.DrawString(g_transport.c_str(), -1, &small,
+                        Gdiplus::PointF(width - Scale(92) * 1.0f, Scale(44) * 1.0f), &accent);
+  }
+
+  int y = Scale(68);
+  if (!g_receiving_from.empty()) {
+    const std::wstring receiving = L"Recibiendo sonido de " + g_receiving_from;
+    graphics.DrawString(receiving.c_str(), -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
+    y += Scale(18);
+    Gdiplus::SolidBrush track(Gdiplus::Color(255, 49, 64, 92));
+    graphics.FillRectangle(&track, Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(6) * 1.0f);
+    Gdiplus::SolidBrush fill(Gdiplus::Color(255, 63, 211, 255));
+    graphics.FillRectangle(&fill, Scale(16) * 1.0f, y * 1.0f,
+                           (width - Scale(32)) * g_receive_level / 100.0f, Scale(6) * 1.0f);
+    y += Scale(16);
+  }
 
   wchar_t header[64];
   swprintf_s(header, L"DISPOSITIVOS CONECTADOS · %d", static_cast<int>(g_devices.size()));
-  graphics.DrawString(header, -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, Scale(68) * 1.0f), &muted);
-
-  int y = Scale(90);
+  graphics.DrawString(header, -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
+  y += Scale(22);
   if (g_show_connect) {
     graphics.DrawString(L"No hay dispositivos conectados.", -1, &body,
                         Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
@@ -302,9 +328,9 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
     graphics.DrawString(device.name.c_str(), -1, &body,
                         Gdiplus::RectF(Scale(58) * 1.0f, y + Scale(8) * 1.0f, width - Scale(130) * 1.0f, Scale(20) * 1.0f),
                         nullptr, &white);
-    const wchar_t* state = !device.supports_live
-                               ? L"Actualiza TK Music en ese equipo"
-                               : (device.enabled ? L"Conectado" : L"Conectado · apagado para esta transmisión");
+    const wchar_t* state = !device.receive_label.empty()
+                               ? device.receive_label.c_str()
+                               : (!device.enabled ? L"Apagado" : (device.supports_live ? L"Listo" : L"Comprobando..."));
     graphics.DrawString(state, -1, &small,
                         Gdiplus::RectF(Scale(58) * 1.0f, y + Scale(28) * 1.0f, width - Scale(130) * 1.0f, Scale(18) * 1.0f),
                         nullptr, &muted);
@@ -315,7 +341,7 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
     const float pill_h = Scale(22) * 1.0f;
     Gdiplus::GraphicsPath pill;
     AddRoundRect(pill, pill_x, pill_y, pill_w, pill_h, pill_h / 2);
-    const bool on = device.enabled && device.supports_live;
+    const bool on = device.enabled;
     Gdiplus::SolidBrush pill_brush(on ? Gdiplus::Color(255, 47, 127, 255) : Gdiplus::Color(255, 74, 85, 104));
     graphics.FillPath(&pill_brush, &pill);
     Gdiplus::SolidBrush thumb(Gdiplus::Color(255, 255, 255, 255));
@@ -408,18 +434,19 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         if (g_transmitting || g_can_transmit) Emit("transmit");
         return 0;
       }
-      int row_y = Scale(90);
+      const int shift = g_receiving_from.empty() ? 0 : Scale(34);
+      int row_y = Scale(90) + shift;
       if (g_show_connect) {
-        const int connect_top = Scale(114);
+        const int connect_top = Scale(114) + shift;
         if (y >= connect_top && y < connect_top + Scale(34)) {
           Emit("connect");
           return 0;
         }
-        row_y = Scale(160);
+        row_y = Scale(160) + shift;
       }
       for (const auto& device : g_devices) {
         if (y >= row_y && y < row_y + Scale(70)) {
-          if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.supports_live) {
+          if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.switch_enabled) {
             Emit("toggle", device.id, !device.enabled, device.volume);
           } else if (y >= row_y + Scale(44)) {
             const int left = Scale(22);

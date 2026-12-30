@@ -15,6 +15,7 @@ class LiveProtocol {
   static const stop = 'live_stop';
   static const targets = 'live_targets';
   static const volume = 'live_volume';
+  static const status = 'live_status';
 
   static bool isLiveType(Object? type) =>
       type is String && type.startsWith('live_');
@@ -94,6 +95,32 @@ class LiveProtocol {
     return LiveStart(streamId: streamId, format: format, targetIds: targets);
   }
 
+  static Map<String, dynamic> statusMessage({
+    required String streamId,
+    required bool packets,
+    required bool playing,
+    required int level,
+  }) =>
+      {
+        'type': status,
+        'streamId': streamId,
+        'packets': packets,
+        'playing': playing,
+        'level': level.clamp(0, 100),
+      };
+
+  static LiveStatus? parseStatus(Map<String, dynamic> message) {
+    if (message['type'] != status) return null;
+    final streamId = message['streamId'] as String?;
+    if (streamId == null || streamId.isEmpty) return null;
+    return LiveStatus(
+      streamId: streamId,
+      packets: message['packets'] == true,
+      playing: message['playing'] == true,
+      level: ((message['level'] as num?)?.toInt() ?? 0).clamp(0, 100),
+    );
+  }
+
   static String? parseStopId(Map<String, dynamic> message) {
     if (message['type'] != stop) return null;
     final streamId = message['streamId'] as String?;
@@ -120,6 +147,20 @@ class LiveProtocol {
     }
     return devices;
   }
+}
+
+class LiveStatus {
+  const LiveStatus({
+    required this.streamId,
+    required this.packets,
+    required this.playing,
+    required this.level,
+  });
+
+  final String streamId;
+  final bool packets;
+  final bool playing;
+  final int level;
 }
 
 class LiveStart {

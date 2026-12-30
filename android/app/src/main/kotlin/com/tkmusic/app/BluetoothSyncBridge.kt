@@ -24,7 +24,11 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 private val SYNC_UUID: UUID = UUID.fromString("8ce255c0-200a-11e0-ac64-0800200c9a66")
@@ -79,6 +83,20 @@ private class Connection(
     @Volatile var cancelOutgoing = false
     // Solo lo toca el hilo de lectura de esta conexión.
     var incoming: IncomingFile? = null
+    // Un solo escritor por conexión: el control y el audio salen en el
+    // mismo orden en que se pidieron.
+    val outgoing = LinkedBlockingQueue<OutgoingFrame>()
+    val pendingLive = AtomicInteger(0)
+    @Volatile var writerRunning = true
+}
+
+private class OutgoingFrame(
+    val type: Int,
+    val payload: ByteArray,
+    val live: Boolean,
+    val done: CountDownLatch,
+) {
+    var error: Exception? = null
 }
 
 /// Transporte Bluetooth Classic (RFCOMM) propio para "Sincronizar con otro
@@ -423,9 +441,14 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 "servicio sin cifrar" to { device.createInsecureRfcommSocketToServiceRecord(uuid) },
             )
             // El canal 22 es el de Sincronizar en Windows. Transmitir sonido
-            // usa el 23: no hay que caer al canal del otro módulo.
-            val fallbackChannel = if (uuid == SYNC_UUID) WINDOWS_HOST_CHANNEL else 23
-            for (channel in listOfNotNull(channelHint, fallbackChannel).distinct()) {
+            // entre teléfonos se busca por UUID. El canal 23 solo se prueba
+            // si el QR trajo la pista de un anfitrión Windows.
+            val channels = if (uuid == SYNC_UUID) {
+                listOfNotNull(channelHint, WINDOWS_HOST_CHANNEL)
+            } else {
+                listOfNotNull(channelHint)
+            }
+            for (channel in channels.distinct()) {
                 attempts += "canal $channel" to { rfcommOnChannel(device, channel, secure = true) }
                 attempts += "canal $channel sin cifrar" to { rfcommOnChannel(device, channel, secure = false) }
             }
@@ -470,6 +493,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
             address, socket, DataInputStream(socket.inputStream), DataOutputStream(socket.outputStream)
         )
         connections[address] = conn
+        startWriter(conn)
         activity.runOnUiThread {
             eventSink?.success(mapOf("type" to "connected", "deviceName" to name, "address" to address))
         }
@@ -539,6 +563,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 abortIncomingFile(conn)
                 val stillOurs = connections[conn.address] === conn
                 connections.remove(conn.address, conn)
+                conn.writerRunning = false
                 try { conn.socket.close() } catch (_: Exception) {}
                 if (stillOurs) {
                     emit(
@@ -644,13 +669,40 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
         )
     }
 
-    private fun writeFrame(conn: Connection, type: Int, payload: ByteArray) {
-        synchronized(conn) {
-            conn.output.writeByte(type)
-            conn.output.writeInt(payload.size)
-            conn.output.write(payload)
-            conn.output.flush()
+    private fun startWriter(conn: Connection) {
+        thread(name = "bt-writer-${conn.address}") {
+            while (conn.writerRunning) {
+                val item = try {
+                    conn.outgoing.poll(200, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    null
+                } ?: continue
+                try {
+                    conn.output.writeByte(item.type)
+                    conn.output.writeInt(item.payload.size)
+                    conn.output.write(item.payload)
+                    conn.output.flush()
+                } catch (e: Exception) {
+                    item.error = e
+                } finally {
+                    if (item.live) conn.pendingLive.decrementAndGet()
+                    item.done.countDown()
+                }
+            }
         }
+    }
+
+    private fun writeFrame(conn: Connection, type: Int, payload: ByteArray) {
+        val live = type == FRAME_LIVE
+        // El audio no puede atascar el control: si ya hay paquetes en cola,
+        // se tira el nuevo y el siguiente llega a tiempo.
+        if (live && conn.pendingLive.get() >= 8) return
+        val done = CountDownLatch(1)
+        val item = OutgoingFrame(type, payload, live, done)
+        if (live) conn.pendingLive.incrementAndGet()
+        conn.outgoing.put(item)
+        done.await()
+        item.error?.let { throw it }
     }
 
     // Manda un archivo a UN invitado, en trozos: primero los últimos
@@ -826,6 +878,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
         serverSocket = null
         for (conn in connections.values.toList()) {
             conn.cancelOutgoing = true
+            conn.writerRunning = false
             try { conn.socket.close() } catch (_: Exception) {}
         }
         connections.clear()

@@ -30,7 +30,7 @@ class BroadcastInviteLoader {
     required String room,
   }) async {
     if (session.isWifi) {
-      final addresses = await WifiSyncService.localAddresses();
+      final addresses = await WifiSyncService.localWifiAddresses();
       if (addresses.isEmpty) {
         return const BroadcastInviteResult.fail(
           BroadcastInviteProblem.noWifi,

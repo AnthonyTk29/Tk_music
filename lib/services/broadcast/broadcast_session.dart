@@ -22,6 +22,9 @@ class BroadcastSession extends LiveLink {
   /// Sesión abierta ahora, aunque su pantalla siga visible.
   static BroadcastSession? active;
 
+  static const _hello = 'live_hello';
+  static const _helloAck = 'live_hello_ack';
+
   final SyncTransport _bridge;
   final String localName;
 
@@ -29,13 +32,26 @@ class BroadcastSession extends LiveLink {
   final liveVersions = <String, int>{};
 
   final _guests = <String, LivePeer>{};
+  final _pendingGuests = <String, LivePeer>{};
+  final _heard = <String>{};
+  final _acked = <String>{};
+  final _pendingLive = <({Map<String, dynamic> message, String from})>[];
   StreamSubscription<BluetoothSyncEvent>? _events;
+  Future<void> _eventChain = Future.value();
+  Timer? _handshakeTimer;
+  int _handshakeTries = 0;
   bool _host = false;
   bool _guest = false;
   bool _open = false;
   String? _hostAddress;
   String? _hostName;
   String? statusMessage;
+
+  /// Paso del saludo, para el registro visible.
+  String handshakeStep = 'sin enlace';
+
+  /// Último error corto, sin datos privados.
+  String? lastError;
 
   /// Aviso que debe seguir visible después de cortar un enlace equivocado.
   String? notice;
@@ -61,8 +77,15 @@ class BroadcastSession extends LiveLink {
 
   @override
   set onLiveControl(
-          void Function(Map<String, dynamic> message, String from)? value) =>
-      _onLiveControl = value;
+      void Function(Map<String, dynamic> message, String from)? value) {
+    _onLiveControl = value;
+    if (value == null) return;
+    final pending = List.of(_pendingLive);
+    _pendingLive.clear();
+    for (final item in pending) {
+      value(item.message, item.from);
+    }
+  }
 
   @override
   bool get isHost => _host;
@@ -96,9 +119,14 @@ class BroadcastSession extends LiveLink {
 
   bool get isActive => _open;
 
+  /// Registro corto para una captura: saludo, transporte y último error.
+  String get diagnostic =>
+      'Saludo: $handshakeStep · $transportLabel · ${lastError ?? 'sin error'}';
+
   Future<void> startHost() async {
     _host = true;
     _guest = false;
+    handshakeStep = 'enlace abierto';
     statusMessage = 'Esperando dispositivos...';
     notifyListeners();
     _listen();
@@ -116,6 +144,7 @@ class BroadcastSession extends LiveLink {
     _host = false;
     _guest = true;
     _hostName = hostName;
+    handshakeStep = 'conectando';
     statusMessage = 'Conectando...';
     notifyListeners();
     active = this;
@@ -138,6 +167,8 @@ class BroadcastSession extends LiveLink {
   }
 
   Future<void> stop() async {
+    _handshakeTimer?.cancel();
+    _handshakeTimer = null;
     if (live?.transmitting == true) await live!.stopTransmit();
     live?.dispose();
     live = null;
@@ -147,8 +178,13 @@ class BroadcastSession extends LiveLink {
       await _bridge.disconnect();
     } catch (_) {}
     _guests.clear();
+    _pendingGuests.clear();
+    _heard.clear();
+    _acked.clear();
+    _pendingLive.clear();
     _open = false;
     hostingReady = false;
+    handshakeStep = 'sin enlace';
     statusMessage = null;
     if (identical(held, this)) held = null;
     if (identical(active, this)) active = null;
@@ -156,41 +192,46 @@ class BroadcastSession extends LiveLink {
   }
 
   void _listen() {
-    _events ??= _bridge.events.listen(_onEvent);
+    _events ??= _bridge.events.listen((event) {
+      _eventChain = _eventChain.then((_) => _onEvent(event));
+    });
   }
 
   Future<void> _onEvent(BluetoothSyncEvent event) async {
     switch (event) {
       case ConnectedEvent(:final deviceName, :final address):
         if (_host) {
-          _guests[address] = LivePeer(address: address, name: deviceName);
-          _open = true;
-          statusMessage = _guests.length == 1
-              ? '1 dispositivo enlazado'
-              : '${_guests.length} dispositivos enlazados';
+          _pendingGuests[address] = LivePeer(address: address, name: deviceName);
+          handshakeStep = 'esperando saludo';
+          statusMessage = 'Comprobando el otro dispositivo...';
           notifyListeners();
+          await _sendHelloTo(address);
+          _armHandshake();
         } else {
           _hostAddress = address;
           _hostName ??= deviceName;
-          _open = true;
           active = this;
-          statusMessage = 'Enlazado con ${_hostName ?? deviceName}';
+          handshakeStep = 'esperando respuesta';
+          statusMessage = 'Comprobando el enlace...';
           notifyListeners();
-          await _bridge.sendControl({
-            'type': 'live_hello',
-            'module': 'live',
-            'name': localName,
-          });
+          await _sendHello();
+          _armHandshake();
         }
       case DisconnectedEvent(:final address):
+        _heard.remove(address);
+        _acked.remove(address);
+        _pendingGuests.remove(address);
         if (_host) {
           _guests.remove(address);
           liveVersions.remove(address);
+          handshakeStep = _guests.isEmpty ? 'enlace abierto' : 'enlazado';
           statusMessage = _guests.isEmpty
               ? 'Enlace abierto. Los demás pueden unirse.'
               : '${_guests.length} dispositivos enlazados';
         } else {
           _open = false;
+          handshakeStep = 'cortado';
+          lastError = 'se cortó el enlace';
           statusMessage = 'Se cortó el enlace con el anfitrión.';
         }
         notifyListeners();
@@ -198,6 +239,9 @@ class BroadcastSession extends LiveLink {
         await _onMessage(payload, address);
       case LiveFrameEvent():
         _onLiveFrame?.call(event);
+      case ErrorEvent(:final message):
+        lastError = message;
+        notifyListeners();
       default:
         break;
     }
@@ -206,11 +250,11 @@ class BroadcastSession extends LiveLink {
   Future<void> _onMessage(Map<String, dynamic> payload, String from) async {
     final type = payload['type'];
     if (type == 'hello' || type == 'add_tracks') {
-      // Un invitado de Sincronizar llegó a este anfitrión.
       await sendControlToGuest(from, {
         'type': 'wrong_module',
         'module': 'live',
       });
+      lastError = 'llegó un saludo de Sincronizar';
       statusMessage =
           'Ese dispositivo intentó unirse desde Sincronizar. Usa Transmitir sonido.';
       notifyListeners();
@@ -220,21 +264,153 @@ class BroadcastSession extends LiveLink {
       notice = payload['module'] == 'sync'
           ? 'Ese anfitrión es de Sincronizar, no de Transmitir sonido.'
           : 'Ese anfitrión es de otro módulo.';
+      lastError = 'módulo equivocado';
       statusMessage = notice;
       notifyListeners();
       await stop();
       return;
     }
-    if (type == 'live_hello' && _host) {
+    if (type == _hello) {
       final name = payload['name'] as String?;
-      if (name != null && name.isNotEmpty) {
-        _guests[from] = LivePeer(address: from, name: name);
+      _heard.add(from);
+      if (_host) {
+        final previous = _pendingGuests[from] ?? _guests[from];
+        final peerName = (name != null && name.isNotEmpty)
+            ? name
+            : (previous?.name ?? from);
+        _pendingGuests[from] = LivePeer(address: from, name: peerName);
+        await sendControlToGuest(from, {
+          'type': _helloAck,
+          'module': 'live',
+          'name': localName,
+        });
+      } else {
+        await _bridge.sendControl({
+          'type': _helloAck,
+          'module': 'live',
+          'name': localName,
+        });
       }
-      notifyListeners();
+      _promoteIfReady(from);
+      return;
+    }
+    if (type == _helloAck) {
+      _acked.add(from);
+      final name = payload['name'] as String?;
+      if (!_host && name != null && name.isNotEmpty) _hostName = name;
+      _promoteIfReady(from);
+      return;
     }
     if (type is String && type.startsWith('live_')) {
-      _onLiveControl?.call(payload, from);
+      final listener = _onLiveControl;
+      if (listener != null) {
+        listener(payload, from);
+      } else {
+        _pendingLive.add((message: payload, from: from));
+      }
     }
+  }
+
+  void _promoteIfReady(String from) {
+    if (!_heard.contains(from) || !_acked.contains(from)) {
+      handshakeStep = 'saludo a medias';
+      notifyListeners();
+      return;
+    }
+    if (_host) {
+      final peer = _pendingGuests.remove(from) ??
+          _guests[from] ??
+          LivePeer(address: from, name: from);
+      _guests[from] = peer;
+      _open = true;
+      handshakeStep = 'enlazado';
+      lastError = null;
+      statusMessage = _guests.length == 1
+          ? '1 dispositivo enlazado'
+          : '${_guests.length} dispositivos enlazados';
+    } else {
+      _open = true;
+      handshakeStep = 'enlazado';
+      lastError = null;
+      statusMessage = 'Enlazado con ${_hostName ?? 'el anfitrión'}';
+    }
+    _handshakeTimer?.cancel();
+    _handshakeTimer = null;
+    notifyListeners();
+  }
+
+  void _armHandshake() {
+    _handshakeTimer?.cancel();
+    _handshakeTries = 0;
+    _handshakeTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      unawaited(_retryHandshake());
+    });
+  }
+
+  Future<void> _retryHandshake() async {
+    if (_host) {
+      final waiting = _pendingGuests.keys.toList();
+      if (waiting.isEmpty) {
+        _handshakeTimer?.cancel();
+        _handshakeTimer = null;
+        return;
+      }
+      _handshakeTries++;
+      for (final address in waiting) {
+        if (!_heard.contains(address) || !_acked.contains(address)) {
+          await _sendHelloTo(address);
+        }
+      }
+      if (_handshakeTries >= 8) {
+        lastError = 'el otro equipo no respondió el saludo';
+        handshakeStep = 'sin respuesta';
+        statusMessage =
+            'El otro dispositivo no confirmó el enlace. Cierra y vuelve a unirte.';
+        _pendingGuests.clear();
+        _handshakeTimer?.cancel();
+        _handshakeTimer = null;
+        notifyListeners();
+      }
+      return;
+    }
+    if (_open) {
+      _handshakeTimer?.cancel();
+      _handshakeTimer = null;
+      return;
+    }
+    _handshakeTries++;
+    await _sendHello();
+    if (_handshakeTries >= 8) {
+      lastError = 'el anfitrión no respondió el saludo';
+      handshakeStep = 'sin respuesta';
+      statusMessage =
+          'El anfitrión no confirmó el enlace. Revisa que los dos tengan esta versión.';
+      _handshakeTimer?.cancel();
+      _handshakeTimer = null;
+      notifyListeners();
+      await stop();
+    }
+  }
+
+  Future<void> _sendHello() async {
+    try {
+      await _bridge.sendControl({
+        'type': _hello,
+        'module': 'live',
+        'name': localName,
+      });
+    } catch (e) {
+      lastError = 'no se pudo mandar el saludo';
+      debugPrint('Saludo de Transmitir sonido omitido: $e');
+    }
+  }
+
+  Future<void> _sendHelloTo(String address) async {
+    await sendControlToGuest(address, {
+      'type': _hello,
+      'module': 'live',
+      'name': localName,
+    });
   }
 
   @override
@@ -243,6 +419,7 @@ class BroadcastSession extends LiveLink {
     try {
       await _bridge.sendControlTo(address, payload);
     } catch (e) {
+      lastError = 'falló un mensaje de control';
       debugPrint('Control de Transmitir sonido omitido: $e');
     }
   }
@@ -257,6 +434,7 @@ class BroadcastSession extends LiveLink {
     try {
       await _bridge.sendControl(payload);
     } catch (e) {
+      lastError = 'falló un mensaje de control';
       debugPrint('Control de Transmitir sonido omitido: $e');
     }
   }
