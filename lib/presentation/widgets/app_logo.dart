@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Logo de la app: el ícono real de auriculares, con una sombra azul
-/// suave para que se despegue del fondo.
+/// Logo de la app: el ícono de auriculares, con el degradado un poco
+/// más oscuro y una sombra azul suave.
 class AppLogo extends StatelessWidget {
   const AppLogo({super.key, this.size = 96});
 

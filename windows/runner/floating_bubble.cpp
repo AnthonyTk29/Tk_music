@@ -188,8 +188,17 @@ void DrawBubble(Gdiplus::Graphics& graphics, int width, int height) {
   Gdiplus::SolidBrush shadow(Gdiplus::Color(110, 63, 211, 255));
   graphics.FillEllipse(&shadow, cx - bubble_radius - Scale(3), cy - bubble_radius + Scale(2),
                        bubble_radius * 2 + Scale(6), bubble_radius * 2 + Scale(6));
+  wchar_t exe[MAX_PATH]{};
+  GetModuleFileNameW(nullptr, exe, MAX_PATH);
+  std::wstring logo_path(exe);
+  const auto slash = logo_path.find_last_of(L"\\/");
+  if (slash != std::wstring::npos) logo_path.resize(slash + 1);
+  logo_path += L"data\\flutter_assets\\assets\\logo\\app_icon.png";
+  Gdiplus::Bitmap logo_png(logo_path.c_str());
   HICON icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON));
-  if (icon) {
+  if (logo_png.GetLastStatus() == Gdiplus::Ok) {
+    graphics.DrawImage(&logo_png, cx - bubble_radius, cy - bubble_radius, bubble_radius * 2, bubble_radius * 2);
+  } else if (icon) {
     Gdiplus::Bitmap logo(icon);
     graphics.DrawImage(&logo, cx - bubble_radius, cy - bubble_radius, bubble_radius * 2, bubble_radius * 2);
   } else {

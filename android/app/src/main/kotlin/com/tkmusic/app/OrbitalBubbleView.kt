@@ -29,7 +29,7 @@ import kotlin.math.sin
 class OrbitalBubbleView(context: Context) : View(context) {
     private val logo: Bitmap? = BitmapFactory.decodeResource(
         context.resources,
-        R.mipmap.ic_launcher,
+        R.drawable.app_logo,
     )
     private val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
