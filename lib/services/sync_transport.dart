@@ -34,4 +34,8 @@ abstract class SyncTransport {
 
   Future<void> cancelTransfer(String address);
   Future<void> disconnect();
+
+  /// Audio en vivo: un frame binario solo a [address]. No se difunde.
+  /// Las versiones viejas descartan el frame y siguen la sesión.
+  Future<void> sendLiveTo(String address, List<int> packet);
 }

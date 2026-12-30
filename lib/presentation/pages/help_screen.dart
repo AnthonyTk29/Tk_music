@@ -161,7 +161,14 @@ class HelpScreen extends StatelessWidget {
                 'se corrige solo varias veces por segundo; si un dispositivo '
                 'igual suena atrasado (por ejemplo con un parlante '
                 'Bluetooth), en "Sincronía" se sube su retraso hasta que '
-                'suene junto con los demás.',
+                'suene junto con los demás. '
+                'Con el Modo flotante (Ajustes) aparece una burbuja encima '
+                'de otras apps o ventanas: tocala, elegí los dispositivos y '
+                'transmití lo que está sonando en este equipo. No usa el '
+                'micrófono. En Android hace falta Android 10 o superior, '
+                'permitir "Mostrar sobre otras apps" y aceptar el aviso de '
+                'captura en cada transmisión. Algunas apps entregan silencio: '
+                'si pasa, la burbuja lo avisa.',
           ),
           const _HelpSection(
             icon: Icons.equalizer,
@@ -209,9 +216,11 @@ class HelpScreen extends StatelessWidget {
             icon: Icons.settings_outlined,
             title: 'Ajustes',
             body: 'Volumen parejo entre canciones, fundido (con cruce '
-                'sobre el pulso), colores según la carátula y búsqueda de '
+                'sobre el pulso), colores según la carátula, búsqueda de '
                 'letras y carátulas en internet (para las canciones que no '
-                'traen imagen).',
+                'traen imagen) y el Modo flotante, que muestra la burbuja '
+                'para transmitir el sonido de este equipo a los otros de '
+                'la sesión.',
           ),
           const _HelpSection(
             icon: Icons.person_outline,

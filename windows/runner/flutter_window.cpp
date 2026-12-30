@@ -7,6 +7,7 @@
 #include "bluetooth_sync_plugin.h"
 #include "desktop_media_plugin.h"
 #include "loopback_recorder_plugin.h"
+#include "floating_live_plugin.h"
 #include "midi_plugin.h"
 #include "media_controls_plugin.h"
 
@@ -50,6 +51,7 @@ bool FlutterWindow::OnCreate() {
   RegisterDesktopMediaPlugin(registrar_for("DesktopMediaPlugin"));
   RegisterMediaControlsPlugin(registrar_for("MediaControlsPlugin"), GetHandle());
   RegisterLoopbackRecorderPlugin(registrar_for("LoopbackRecorderPlugin"));
+  RegisterFloatingLivePlugin(registrar_for("FloatingLivePlugin"));
   RegisterMidiPlugin(registrar_for("MidiPlugin"));
 
   SetChildContent(flutter_controller_->view()->GetNativeWindow());

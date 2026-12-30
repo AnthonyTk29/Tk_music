@@ -59,6 +59,10 @@ class WifiSyncService implements SyncTransport {
   static const _frameFileStart = 3;
   static const _frameFileChunk = 4;
   static const _frameFileAbort = 5;
+
+  /// Audio en vivo. Las versiones anteriores ignoran un tipo que no
+  /// conocen y siguen leyendo el frame siguiente.
+  static const frameLive = 6;
   static const _chunkSize = 64 * 1024;
   static const _tailSize = 256 * 1024;
   static const _progressStep = 256 * 1024;
@@ -325,6 +329,8 @@ class WifiSyncService implements SyncTransport {
         await _writeChunk(peer, payload);
       case _frameFileAbort:
         await _abortIncoming(peer);
+      case frameLive:
+        _events.add(LiveFrameEvent(payload, peer.address));
     }
   }
 
@@ -470,6 +476,10 @@ class WifiSyncService implements SyncTransport {
   Future<void> sendControlTo(String address, Map<String, dynamic> message) =>
       _peerFor(address)
           .write(_frame(_frameControl, utf8.encode(jsonEncode(message))));
+
+  @override
+  Future<void> sendLiveTo(String address, List<int> packet) =>
+      _peerFor(address).write(_frame(frameLive, packet));
 
   @override
   Future<void> sendSongFileTo({

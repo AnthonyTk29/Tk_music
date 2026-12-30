@@ -41,6 +41,7 @@ private const val FRAME_CONTROL = 1     // JSON de control
 private const val FRAME_FILE_START = 3  // JSON con la metadata del archivo
 private const val FRAME_FILE_CHUNK = 4  // [8 bytes offset][bytes]
 private const val FRAME_FILE_ABORT = 5  // transferId (UTF-8)
+private const val FRAME_LIVE = 6        // audio en vivo (PCM)
 
 private const val CHUNK_SIZE = 32 * 1024
 // El final del archivo viaja primero: ahí están los tags ID3v1 (MP3) o el
@@ -205,6 +206,15 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                     result.error("BAD_ARGS", "Falta address/json", null)
                 } else {
                     sendControlTo(address, json, result)
+                }
+            }
+            "sendLiveTo" -> {
+                val address = call.argument<String>("address")
+                val packet = call.argument<ByteArray>("packet")
+                if (address == null || packet == null) {
+                    result.error("BAD_ARGS", "Falta address/packet", null)
+                } else {
+                    sendLiveTo(address, packet, result)
                 }
             }
             "disconnect" -> disconnect(result)
@@ -478,6 +488,17 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                             conn.input.readFully(bytes)
                             abortIncomingFile(conn)
                         }
+                        FRAME_LIVE -> {
+                            val bytes = ByteArray(length)
+                            conn.input.readFully(bytes)
+                            emit(
+                                mapOf(
+                                    "type" to "live",
+                                    "packet" to bytes,
+                                    "address" to conn.address
+                                )
+                            )
+                        }
                         else -> {
                             val bytes = ByteArray(length)
                             conn.input.readFully(bytes)
@@ -734,6 +755,24 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     // solo al invitado que mandó el "clock_ping" correspondiente (si se
     // difundiera a todos, cada invitado recibiría respuestas con el t0 de
     // otro y calcularía mal su offset).
+    private fun sendLiveTo(address: String, packet: ByteArray, result: MethodChannel.Result) {
+        val conn = connections[address]
+        if (conn == null) {
+            result.error("NOT_CONNECTED", "Invitado no conectado", null)
+            return
+        }
+        thread {
+            try {
+                writeFrame(conn, FRAME_LIVE, packet)
+                activity.runOnUiThread { result.success(null) }
+            } catch (e: Exception) {
+                activity.runOnUiThread {
+                    result.error("SEND_FAILED", e.message, null)
+                }
+            }
+        }
+    }
+
     private fun sendControlTo(address: String, json: String, result: MethodChannel.Result) {
         val conn = connections[address]
         if (conn == null) {

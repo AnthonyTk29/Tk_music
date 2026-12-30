@@ -64,6 +64,7 @@ class MainActivity : AudioServiceFragmentActivity() {
     private var pendingPickResult: MethodChannel.Result? = null
     private val bluetoothSyncBridge by lazy { BluetoothSyncBridge(this) }
     private val securityBridge by lazy { SecurityBridge(this) }
+    private val floatingLiveBridge by lazy { FloatingLiveBridge(this) }
     private var multicastLock: android.net.wifi.WifiManager.MulticastLock? = null
 
     // Tres hilos separados para el análisis de audio: uno para el volumen
@@ -260,6 +261,19 @@ class MainActivity : AudioServiceFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tk_music/security")
             .setMethodCallHandler { call, result -> securityBridge.handle(call, result) }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "tk_music/floating_live")
+            .setMethodCallHandler { call, result -> floatingLiveBridge.handle(call, result) }
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "tk_music/floating_live/events")
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    floatingLiveBridge.setEventSink(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    floatingLiveBridge.setEventSink(null)
+                }
+            })
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, spectrumChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -292,6 +306,7 @@ class MainActivity : AudioServiceFragmentActivity() {
 
     override fun onDestroy() {
         bluetoothSyncBridge.shutdown()
+        floatingLiveBridge.shutdown()
         analysisExecutor.shutdownNow()
         waveformExecutor.shutdownNow()
         spectrumExecutor.shutdownNow()
@@ -333,6 +348,10 @@ class MainActivity : AudioServiceFragmentActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == SecurityBridge.DELETE_REQUEST_CODE) {
             securityBridge.onDeleteResult(resultCode)
+            return
+        }
+        if (requestCode == FloatingLiveBridge.CAPTURE_REQUEST) {
+            floatingLiveBridge.onCaptureResult(resultCode, data)
             return
         }
         if (requestCode != pickDirectoryRequestCode) return

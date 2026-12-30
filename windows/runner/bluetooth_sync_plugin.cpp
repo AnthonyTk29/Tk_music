@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <vector>
 #include <cstdlib>
 #include <fstream>
 #include <iomanip>
@@ -73,6 +74,7 @@ constexpr uint8_t kFrameControl = 1;
 constexpr uint8_t kFrameFileStart = 3;
 constexpr uint8_t kFrameFileChunk = 4;
 constexpr uint8_t kFrameFileAbort = 5;
+constexpr uint8_t kFrameLive = 6;
 
 // El registro SDP se guarda acá (no en el header, que no puede ver tipos
 // de ws2bth) para poder darlo de baja al desconectar: si no, al volver a
@@ -461,6 +463,18 @@ void BluetoothSyncPlugin::HandleMethodCall(
   } else if (method == "sendControlTo") {
     SendControlTo(GetArgString(args, "address"), GetArgString(args, "json"),
                   std::move(result));
+  } else if (method == "sendLiveTo") {
+    std::vector<uint8_t> packet;
+    if (args) {
+      auto it = args->find(flutter::EncodableValue("packet"));
+      if (it != args->end()) {
+        if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) {
+          packet = *bytes;
+        }
+      }
+    }
+    const std::string address = args ? GetArgString(*args, "address") : "";
+    SendLiveTo(address, packet, std::move(result));
   } else if (method == "disconnect") {
     Disconnect(std::move(result));
   } else {
@@ -765,6 +779,11 @@ void BluetoothSyncPlugin::ReadLoop(std::shared_ptr<Connection> conn) {
       }
     } else if (frame_type == kFrameFileAbort) {
       AbortIncomingFile(conn);
+    } else if (frame_type == kFrameLive) {
+      flutter::EncodableMap event = MakeEvent("live", conn->address);
+      event[flutter::EncodableValue("packet")] =
+          flutter::EncodableValue(std::vector<uint8_t>(payload.begin(), payload.end()));
+      EmitEvent(std::move(event));
     }
     // Cualquier otro tipo: se descarta el payload.
   }
@@ -1060,6 +1079,22 @@ void BluetoothSyncPlugin::SendControlTo(const std::string& address, const std::s
   std::thread([this, conn, json, shared]() {
     Reply(shared, WriteFrame(conn, kFrameControl, json), "SEND_FAILED",
           "No se pudo mandar el mensaje de control");
+  }).detach();
+}
+
+void BluetoothSyncPlugin::SendLiveTo(const std::string& address,
+                                     const std::vector<uint8_t>& packet,
+                                     Result result) {
+  auto conn = FindConnection(address);
+  if (!conn) {
+    result->Error("NOT_CONNECTED", "Invitado no conectado");
+    return;
+  }
+  const std::string payload(packet.begin(), packet.end());
+  auto shared = std::make_shared<Result>(std::move(result));
+  std::thread([this, conn, payload, shared]() {
+    Reply(shared, WriteFrame(conn, kFrameLive, payload), "SEND_FAILED",
+          "No se pudo mandar el audio en vivo");
   }).detach();
 }
 

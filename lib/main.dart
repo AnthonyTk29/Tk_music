@@ -24,6 +24,7 @@ import 'package:tk_music/presentation/pages/profile_picker_screen.dart';
 import 'package:tk_music/presentation/pages/request_permission_screen.dart';
 import 'package:tk_music/presentation/pages/splash_screen.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
+import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/playback_settings.dart';
 import 'package:tk_music/services/tag_overrides_store.dart';
 import 'package:tk_music/services/track_features_store.dart';
@@ -75,6 +76,7 @@ Future<void> _runMain() async {
   // y la biblioteca aplica las correcciones del editor de tags al cargar.
   await Future.wait([
     PlaybackSettings.instance.load(),
+    FloatingModeSettings.instance.load(),
     TagOverridesStore.instance.load(),
     TrackFeaturesStore.instance.warmUp(),
   ]);

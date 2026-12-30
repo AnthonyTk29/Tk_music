@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tk_music/core/errors/app_error_code.dart';
 import 'package:tk_music/core/errors/app_exception.dart';
 import 'package:tk_music/domain/entities/song.dart';
+import 'package:tk_music/domain/live/live_protocol.dart';
 
 import 'bluetooth_sync_bridge.dart';
 import 'wifi_sync_transport.dart';
@@ -215,6 +216,14 @@ class PartySyncEngine extends ChangeNotifier {
 
   final SyncTransport _bridge;
   final String localName;
+
+  /// Audio en vivo: lo engancha [LiveStreamSession] mientras la sesión
+  /// está abierta. Si es null, los frames de vivo se ignoran.
+  void Function(LiveFrameEvent event)? onLiveFrame;
+  void Function(Map<String, dynamic> message, String from)? onLiveControl;
+
+  /// Versión de vivo que anunció cada punta (`address` → versión).
+  final Map<String, int> liveVersions = {};
   final _reactions = StreamController<SyncReaction>.broadcast();
   final Map<String, DateTime> _lastReactionAt = {};
 
@@ -592,6 +601,7 @@ class PartySyncEngine extends ChangeNotifier {
       case DisconnectedEvent(:final reason, :final address):
         if (isHost) {
           final guest = _guests.remove(address);
+          liveVersions.remove(address);
           if (guest != null) {
             statusMessage = '${guest.name} se desconectó'
                 '${reason.isNotEmpty ? " ($reason)" : ""}';
@@ -685,6 +695,9 @@ class PartySyncEngine extends ChangeNotifier {
 
       case MessageEvent(:final payload, :final address):
         await _handleControlMessage(payload, address);
+
+      case LiveFrameEvent():
+        onLiveFrame?.call(event);
     }
   }
 
@@ -801,6 +814,12 @@ class PartySyncEngine extends ChangeNotifier {
         await stop();
         statusMessage = 'El anfitrión terminó la sesión';
         if (!_disposed) notifyListeners();
+      default:
+        // Tipos nuevos (audio en vivo, etc.): una versión que no los
+        // conoce los ignora y la sesión de siempre sigue igual.
+        if (LiveProtocol.isLiveType(payload['type'])) {
+          onLiveControl?.call(payload, from);
+        }
     }
   }
 
@@ -1792,6 +1811,26 @@ class PartySyncEngine extends ChangeNotifier {
     }
   }
 
+  /// Control del audio en vivo, dirigido a un dispositivo.
+  Future<void> sendLiveControlTo(String address, Map<String, dynamic> payload) =>
+      isHost ? _sendTo(address, payload) : _sendToHost(payload);
+
+  /// Paquete de audio en vivo, solo a [address].
+  Future<void> sendLivePacketTo(String address, List<int> packet) async {
+    try {
+      await _bridge.sendLiveTo(address, packet);
+    } catch (e) {
+      debugPrint('Audio en vivo a $address omitido: $e');
+    }
+  }
+
+  /// Dirección del anfitrión, vista por el invitado.
+  String? get hostAddress => _hostAddress;
+
+  /// Anfitrión: manda un control a un invitado puntual.
+  Future<void> sendControlToGuest(String address, Map<String, dynamic> payload) =>
+      _sendTo(address, payload);
+
   /// Invitado: su única conexión es el anfitrión, así que "difundir" es
   /// mandárselo a él.
   Future<void> _sendToHost(Map<String, dynamic> payload) async {
@@ -1837,6 +1876,7 @@ class PartySyncEngine extends ChangeNotifier {
     currentIndex = 0;
     _loadedTrackId = null;
     _guests.clear();
+    liveVersions.clear();
     _started = false;
     hostingReady = false;
     _clockOffset = null;

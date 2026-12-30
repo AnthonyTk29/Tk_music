@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/presentation/widgets/app_header.dart';
+import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/playback_settings.dart';
 
 /// Ajustes de cómo suena y se ve la reproducción.
@@ -11,6 +12,7 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = PlaybackSettings.instance;
+    final floating = FloatingModeSettings.instance;
     final theme = Theme.of(context);
     final muted = theme.textTheme.bodySmall
         ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
@@ -18,7 +20,9 @@ class SettingsScreen extends StatelessWidget {
       appBar: AppBar(title: const AppHeaderTitle(section: 'Ajustes')),
       body: ListenableBuilder(
         listenable: settings,
-        builder: (context, _) => Align(
+        builder: (context, _) => ListenableBuilder(
+          listenable: floating,
+          builder: (context, _) => Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640),
@@ -69,6 +73,34 @@ class SettingsScreen extends StatelessWidget {
                           ? settings.setBeatMatching
                           : null,
                 ),
+                const _Header('Burbuja flotante'),
+                SwitchListTile(
+                  secondary: const Icon(Icons.headphones),
+                  title: const Text('Modo flotante'),
+                  subtitle: Text(isDesktopPlatform
+                      ? 'Muestra la burbuja encima de otras ventanas, como el '
+                          'navegador. Hace falta una sesión de Sincronizar.'
+                      : 'Muestra la burbuja encima de otras apps, como '
+                          'YouTube. Hace falta Android 10 o superior y una '
+                          'sesión de Sincronizar.'),
+                  value: floating.enabled,
+                  onChanged: floating.setEnabled,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Text(
+                    isDesktopPlatform
+                        ? '1. Abrí el video o la música que quieras.\n'
+                            '2. Clic en la burbuja y elegí los dispositivos.\n'
+                            '3. Pulsá "Transmitir". Para quitarla, clic derecho '
+                            'y "Ocultar burbuja".'
+                        : '1. Abrí la app de video o música que quieras.\n'
+                            '2. Tocá la burbuja y elegí los dispositivos.\n'
+                            '3. Tocá "Transmitir". Para quitarla, arrastrala '
+                            'a la X.',
+                    style: muted,
+                  ),
+                ),
                 const _Header('Pantalla'),
                 SwitchListTile(
                   secondary: const Icon(Icons.image_search),
@@ -110,6 +142,7 @@ class SettingsScreen extends StatelessWidget {
               ],
             ),
           ),
+        ),
         ),
       ),
     );

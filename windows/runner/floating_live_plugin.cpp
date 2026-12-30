@@ -1,0 +1,220 @@
+#include "floating_live_plugin.h"
+
+#include <flutter/event_channel.h>
+#include <flutter/event_stream_handler_functions.h>
+#include <flutter/method_channel.h>
+#include <flutter/standard_method_codec.h>
+
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+#include "floating_bubble.h"
+#include "live_audio.h"
+
+namespace {
+
+using flutter::EncodableMap;
+using flutter::EncodableValue;
+
+class FloatingLivePlugin {
+ public:
+  explicit FloatingLivePlugin(flutter::PluginRegistrarWindows* registrar) {
+    method_ = std::make_unique<flutter::MethodChannel<EncodableValue>>(
+        registrar->messenger(), "tk_music/floating_live",
+        &flutter::StandardMethodCodec::GetInstance());
+    method_->SetMethodCallHandler(
+        [this](const flutter::MethodCall<EncodableValue>& call,
+               std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
+          Handle(call, std::move(result));
+        });
+    events_ = std::make_unique<flutter::EventChannel<EncodableValue>>(
+        registrar->messenger(), "tk_music/floating_live/events",
+        &flutter::StandardMethodCodec::GetInstance());
+    events_->SetStreamHandler(
+        std::make_unique<flutter::StreamHandlerFunctions<EncodableValue>>(
+            [this](const EncodableValue*,
+                   std::unique_ptr<flutter::EventSink<EncodableValue>>&& sink) {
+              sink_ = std::move(sink);
+              return nullptr;
+            },
+            [this](const EncodableValue*) {
+              sink_.reset();
+              return nullptr;
+            }));
+    bubble_.SetActionHandler([this](const std::string& type, const std::string& id, bool enabled, int volume) {
+      EncodableMap payload;
+      if (!id.empty()) payload[EncodableValue("id")] = EncodableValue(id);
+      if (type == "toggle") payload[EncodableValue("enabled")] = EncodableValue(enabled);
+      if (type == "volume") payload[EncodableValue("volume")] = EncodableValue(volume);
+      EmitAction(type, payload);
+    });
+  }
+
+  ~FloatingLivePlugin() {
+    capture_.Stop();
+    player_.Stop();
+    bubble_.Hide();
+  }
+
+ private:
+  void Handle(const flutter::MethodCall<EncodableValue>& call,
+              std::unique_ptr<flutter::MethodResult<EncodableValue>> result) {
+    const auto* args =
+        call.arguments() ? std::get_if<EncodableMap>(call.arguments()) : nullptr;
+    const std::string& method = call.method_name();
+    if (method == "captureStart") {
+      const std::string error = capture_.Start([this](const std::vector<uint8_t>& pcm) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        pending_.insert(pending_.end(), pcm.begin(), pcm.end());
+      });
+      if (!error.empty()) {
+        result->Error("capture_failed", error);
+        return;
+      }
+      result->Success(EncodableValue(EncodableMap{
+          {EncodableValue("sampleRate"), EncodableValue(capture_.sample_rate())},
+          {EncodableValue("channels"), EncodableValue(2)},
+      }));
+    } else if (method == "capturePoll") {
+      std::vector<uint8_t> chunk;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        chunk.swap(pending_);
+      }
+      result->Success(EncodableValue(chunk));
+    } else if (method == "captureStop") {
+      capture_.Stop();
+      std::lock_guard<std::mutex> lock(mutex_);
+      pending_.clear();
+      result->Success();
+    } else if (method == "playStart") {
+      int rate = 48000;
+      int channels = 2;
+      if (args) {
+        if (auto it = args->find(EncodableValue("sampleRate")); it != args->end()) {
+          if (const auto* n = std::get_if<int32_t>(&it->second)) rate = *n;
+        }
+        if (auto it = args->find(EncodableValue("channels")); it != args->end()) {
+          if (const auto* n = std::get_if<int32_t>(&it->second)) channels = *n;
+        }
+      }
+      player_.Start(rate, channels);
+      result->Success();
+    } else if (method == "playWrite") {
+      if (args) {
+        auto it = args->find(EncodableValue("pcm"));
+        if (it != args->end()) {
+          if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) {
+            player_.Write(bytes->data(), bytes->size());
+          }
+        }
+      }
+      result->Success();
+    } else if (method == "playVolume") {
+      double volume = 1;
+      if (args) {
+        auto it = args->find(EncodableValue("volume"));
+        if (it != args->end()) {
+          if (const auto* n = std::get_if<double>(&it->second)) volume = *n;
+        }
+      }
+      player_.SetVolume(static_cast<float>(volume));
+      result->Success();
+    } else if (method == "playStop") {
+      player_.Stop();
+      result->Success();
+    } else if (method == "overlayPermission") {
+      result->Success(EncodableValue("granted"));
+    } else if (method == "overlayShow") {
+      if (args) bubble_.Show(SnapshotFrom(*args));
+      result->Success();
+    } else if (method == "overlayHide") {
+      bubble_.Hide();
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  }
+
+  static BubbleSnapshot SnapshotFrom(const EncodableMap& map) {
+    BubbleSnapshot snapshot;
+    auto flag = [&](const char* key, bool fallback) {
+      auto it = map.find(EncodableValue(key));
+      if (it == map.end()) return fallback;
+      if (const auto* value = std::get_if<bool>(&it->second)) return *value;
+      return fallback;
+    };
+    snapshot.transmitting = flag("transmitting", false);
+    snapshot.panel_open = flag("panelOpen", false);
+    snapshot.can_transmit = flag("canTransmit", false);
+    auto it = map.find(EncodableValue("receivingCount"));
+    if (it != map.end()) {
+      if (const auto* value = std::get_if<int32_t>(&it->second)) snapshot.receiving_count = *value;
+    }
+    auto text = [&](const char* key) {
+      auto found = map.find(EncodableValue(key));
+      if (found == map.end()) return std::string();
+      if (const auto* value = std::get_if<std::string>(&found->second)) return *value;
+      return std::string();
+    };
+    const std::string source = text("sourceLabel");
+    if (!source.empty()) snapshot.source_label = source;
+    snapshot.status = text("status");
+    auto devices = map.find(EncodableValue("devices"));
+    if (devices != map.end()) {
+      if (const auto* list = std::get_if<flutter::EncodableList>(&devices->second)) {
+        for (const auto& item : *list) {
+          const auto* row = std::get_if<EncodableMap>(&item);
+          if (!row) continue;
+          BubbleDevice device;
+          auto field = [&](const char* key) {
+            auto found = row->find(EncodableValue(key));
+            return found == row->end() ? nullptr : &found->second;
+          };
+          if (const auto* value = field("id")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.id = *text_value;
+          }
+          if (const auto* value = field("name")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.name = *text_value;
+          }
+          if (const auto* value = field("enabled")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.enabled = *flag_value;
+          }
+          if (const auto* value = field("volume")) {
+            if (const auto* number = std::get_if<int32_t>(value)) device.volume = *number;
+          }
+          if (const auto* value = field("supportsLive")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.supports_live = *flag_value;
+          }
+          snapshot.devices.push_back(std::move(device));
+        }
+      }
+    }
+    return snapshot;
+  }
+
+  void EmitAction(const std::string& type, const EncodableMap& payload) {
+    if (!sink_) return;
+    EncodableMap event = payload;
+    event[EncodableValue("type")] = EncodableValue(type);
+    sink_->Success(EncodableValue(event));
+  }
+
+  live_audio::Capture capture_;
+  live_audio::Player player_;
+  FloatingBubble bubble_;
+  std::mutex mutex_;
+  std::vector<uint8_t> pending_;
+  std::unique_ptr<flutter::MethodChannel<EncodableValue>> method_;
+  std::unique_ptr<flutter::EventChannel<EncodableValue>> events_;
+  std::unique_ptr<flutter::EventSink<EncodableValue>> sink_;
+};
+
+}  // namespace
+
+void RegisterFloatingLivePlugin(flutter::PluginRegistrarWindows* registrar) {
+  static auto* plugin = new FloatingLivePlugin(registrar);
+  (void)plugin;
+}

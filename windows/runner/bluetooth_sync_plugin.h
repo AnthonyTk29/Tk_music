@@ -69,6 +69,8 @@ class BluetoothSyncPlugin {
   void SendControl(const std::string& json, Result result);
   void SendControlTo(const std::string& address, const std::string& json,
                      Result result);
+  void SendLiveTo(const std::string& address, const std::vector<uint8_t>& packet,
+                  Result result);
   void Disconnect(Result result);
 
   void AcceptLoop(uintptr_t server_socket);
