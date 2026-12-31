@@ -68,7 +68,7 @@ jobs:
         shell: bash
         run: |
           flutter build windows --release 2>&1 | tee salida.txt || {
-            { grep -iE "error|exception" salida.txt || tail -8 salida.txt; } \
+            { grep -E "error [A-Z]+[0-9]+: [^ ]" salida.txt || tail -8 salida.txt; } \
               | sort -u | head -9 | sed 's/^/::error::/'
             exit 1
           }

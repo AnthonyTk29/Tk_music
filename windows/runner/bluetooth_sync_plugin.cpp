@@ -496,16 +496,13 @@ void BluetoothSyncPlugin::HandleMethodCall(
                   std::move(result));
   } else if (method == "sendLiveTo") {
     std::vector<uint8_t> packet;
-    if (args) {
-      auto it = args->find(flutter::EncodableValue("packet"));
-      if (it != args->end()) {
-        if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) {
-          packet = *bytes;
-        }
+    auto it = args.find(flutter::EncodableValue("packet"));
+    if (it != args.end()) {
+      if (const auto* bytes = std::get_if<std::vector<uint8_t>>(&it->second)) {
+        packet = *bytes;
       }
     }
-    const std::string address = args ? GetArgString(*args, "address") : "";
-    SendLiveTo(address, packet, std::move(result));
+    SendLiveTo(GetArgString(args, "address"), packet, std::move(result));
   } else if (method == "disconnect") {
     Disconnect(std::move(result));
   } else if (method == "disconnectGuest") {
