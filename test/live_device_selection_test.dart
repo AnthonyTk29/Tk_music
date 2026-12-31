@@ -26,10 +26,33 @@ void main() {
     expect(selection.receiverIds, isEmpty);
   });
 
-  test('una versión vieja no se puede prender para el vivo', () {
-    final selection = LiveDeviceSelection([device('viejo', live: false)]);
+  test('el interruptor guarda la intención aunque falte la confirmación', () {
+    final selection = LiveDeviceSelection([
+      LiveDevice(
+        id: 'nuevo',
+        name: 'nuevo',
+        supportsLive: false,
+        enabled: false,
+        linkState: 'checking',
+      ),
+    ]);
+    selection.setEnabled('nuevo', true);
+    expect(selection['nuevo']!.enabled, isTrue);
+    expect(selection.receiverIds, isEmpty);
+  });
+
+  test('una versión incompatible no se puede prender', () {
+    final selection = LiveDeviceSelection([
+      LiveDevice(
+        id: 'viejo',
+        name: 'viejo',
+        supportsLive: false,
+        enabled: false,
+        linkState: 'incompatible',
+      ),
+    ]);
     selection.setEnabled('viejo', true);
-    expect(selection['viejo']!.enabled, isTrue);
+    expect(selection['viejo']!.enabled, isFalse);
     expect(selection.receiverIds, isEmpty);
   });
 

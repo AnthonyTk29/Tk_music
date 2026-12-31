@@ -37,8 +37,25 @@ La alternativa definitiva es mover el proyecto a una ruta sin espacios
 
 ```bash
 flutter pub get
-flutter build apk --debug
+flutter build apk --release
 ```
+
+`flutter build apk --release` genera `build/app/outputs/flutter-apk/app-release.apk` con `armeabi-v7a` y `arm64-v8a`, para teléfonos de 32 y 64 bits. El APK de release no incluye `x86` ni `x86_64`. El debug sí puede seguir usándose en el emulador.
+
+Para un APK de una sola ABI, por debajo de 25 MB, en PowerShell o en una terminal:
+
+```powershell
+flutter build apk --release --target-platform android-arm
+flutter build apk --release --target-platform android-arm64
+```
+
+El primero deja solo `armeabi-v7a`. El segundo deja solo `arm64-v8a`. Cada uno incluye `libapp.so` y `libflutter.so` de esa ABI.
+
+Las librerías nativas del release van comprimidas (`useLegacyPackaging`). El archivo pesa menos; al instalar, Android las extrae y la app ocupa más en el teléfono que con las `.so` sin comprimir.
+
+R8 y `shrinkResources` siguen apagados: sin reglas keep comprobadas para `audio_service` y el código nativo, el release puede romper la reproducción.
+
+El APK de Android arranca por `lib/main_android.dart` y no incluye el Modo DJ, media_kit ni el escáner de discos de la PC. Windows sigue compilándose con su comando de siempre y conserva esas funciones.
 
 ## Instalador de Windows
 

@@ -109,6 +109,44 @@ class _ChannelSink implements LiveAudioSink {
       await _channel.invokeMethod('playStop');
     } catch (_) {}
   }
+
+  @override
+  Future<int?> readOutputLatencyMs() async {
+    try {
+      final raw = await _channel.invokeMethod<Map>('playTiming');
+      return (raw?['outputLatencyMs'] as num?)?.toInt();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<int?> readPresentedFrames() async {
+    final timing = await readTiming();
+    return timing?.framePosition;
+  }
+
+  @override
+  Future<PlayTiming?> readTiming() async {
+    try {
+      final raw = await _channel.invokeMethod<Map>('playTiming');
+      if (raw == null) return null;
+      final frames = (raw['presentedFrames'] as num?)?.toInt();
+      final rate = (raw['sampleRate'] as num?)?.toInt();
+      if (frames == null || rate == null) return null;
+      return PlayTiming(
+        framePosition: frames,
+        sampleRate: rate,
+        confident: raw['confident'] == true,
+        outputLatencyMs: (raw['outputLatencyMs'] as num?)?.toInt(),
+        stampNs: (raw['stampNs'] as num?)?.toInt(),
+        monoNs: (raw['monoNs'] as num?)?.toInt(),
+        wallMs: (raw['wallMs'] as num?)?.toInt(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 class _ChannelOverlay implements FloatingOverlay {
@@ -154,6 +192,14 @@ class _ChannelOverlay implements FloatingOverlay {
         'sourceLabel': snapshot.sourceLabel,
         'status': snapshot.status,
         'canTransmit': snapshot.canTransmit,
+        'showConnect': snapshot.showConnect,
+        'transportLabel': snapshot.transportLabel,
+        'receivingFrom': snapshot.receivingFrom,
+        'receiveLevel': snapshot.receiveLevel,
+        'listenText': snapshot.listenText,
+        'listening': snapshot.listening,
+        'showSync': snapshot.showSync,
+        'autoSync': snapshot.autoSync,
         'devices': [
           for (final device in snapshot.devices)
             {
@@ -163,6 +209,12 @@ class _ChannelOverlay implements FloatingOverlay {
               'volume': device.volume,
               'supportsLive': device.supportsLive,
               'connected': device.connected,
+              'switchEnabled': device.switchEnabled,
+              'receiveLabel': device.receiveLabel,
+              'delayMs': device.delayMs,
+              'syncLabel': device.syncLabel,
+              'channels': device.channels,
+              'showChannels': device.showChannels,
             },
         ],
       });
@@ -173,6 +225,13 @@ class _ChannelOverlay implements FloatingOverlay {
   Future<void> hide() async {
     try {
       await _channel.invokeMethod('overlayHide');
+    } catch (_) {}
+  }
+
+  @override
+  Future<void> prepareToStayVisible() async {
+    try {
+      await _channel.invokeMethod('overlayKeepAlive');
     } catch (_) {}
   }
 }

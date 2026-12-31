@@ -79,6 +79,9 @@ private class Connection(
     @Volatile var cancelOutgoing = false
     // Solo lo toca el hilo de lectura de esta conexión.
     var incoming: IncomingFile? = null
+    // Un solo escritor por conexión: el control y el audio salen en el
+    // mismo orden en que se pidieron.
+    var writer: FrameWriteQueue? = null
 }
 
 /// Transporte Bluetooth Classic (RFCOMM) propio para "Sincronizar con otro
@@ -168,12 +171,13 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 }
             }
             "getActiveSessions" -> getActiveSessions(result)
-            "startHosting" -> startHosting(result)
+            "startHosting" -> startHosting(call, result)
             "connectToDevice" -> {
                 val address = call.argument<String>("address")
                 val channel = call.argument<Number>("channel")?.toInt()
+                val uuid = uuidFrom(call.argument<String>("uuid"))
                 if (address == null) result.error("BAD_ARGS", "Falta address", null)
-                else connectToDevice(address, channel, result)
+                else connectToDevice(address, channel, uuid, result)
             }
             "sendSongFileTo" -> {
                 val address = call.argument<String>("address")
@@ -218,6 +222,11 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 }
             }
             "disconnect" -> disconnect(result)
+            "disconnectGuest" -> {
+                val address = call.argument<String>("address")
+                if (address == null) result.error("BAD_ARGS", "Falta address", null)
+                else disconnectGuest(address, result)
+            }
             else -> result.notImplemented()
         }
     }
@@ -306,7 +315,21 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     // hasta probar — por eso se detecta por feature antes de ofrecer el rol.
     private fun getCapacity(result: MethodChannel.Result) {
         if (adapter == null || !hasBluetoothPermission()) {
-            result.success(mapOf("supported" to false, "maxConcurrent" to 0, "reason" to "no_bluetooth"))
+            result.success(mapOf(
+                "supported" to false,
+                "maxConcurrent" to 0,
+                "reason" to "no_bluetooth",
+                "enabled" to false,
+            ))
+            return
+        }
+        if (adapter?.isEnabled != true) {
+            result.success(mapOf(
+                "supported" to false,
+                "maxConcurrent" to 0,
+                "reason" to "bluetooth_off",
+                "enabled" to false,
+            ))
             return
         }
         val pm = activity.packageManager
@@ -331,17 +354,24 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     // ahora sigue aceptando en loop hasta llegar a MAX_GUESTS invitados (o
     // hasta que se llame a disconnect(), que corta el accept() bloqueado
     // cerrando el socket del servidor).
-    private fun startHosting(result: MethodChannel.Result) {
+    private fun uuidFrom(text: String?): UUID {
+        if (text.isNullOrBlank()) return SYNC_UUID
+        return try { UUID.fromString(text) } catch (_: Exception) { SYNC_UUID }
+    }
+
+    private fun startHosting(call: MethodCall, result: MethodChannel.Result) {
         if (adapter == null || !hasBluetoothPermission()) {
             result.error("NO_PERMISSION", "Falta Bluetooth o el permiso", null)
             return
         }
+        val uuid = uuidFrom(call.argument<String>("uuid"))
+        val serviceName = call.argument<String>("serviceName") ?: "tk_music_sync"
         running.set(true)
         thread {
             var reportedReady = false
             try {
                 val server =
-                    adapter.listenUsingRfcommWithServiceRecord("tk_music_sync", SYNC_UUID)
+                    adapter.listenUsingRfcommWithServiceRecord(serviceName, uuid)
                 serverSocket = server
                 activity.runOnUiThread { result.success(null) }
                 reportedReady = true
@@ -378,7 +408,12 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     //  3. el canal RFCOMM directo (el del QR y el fijo del anfitrión Windows),
     //     sin pasar por SDP.
     // Si todas fallan, el error dice qué pasó con cada una.
-    private fun connectToDevice(address: String, channelHint: Int?, result: MethodChannel.Result) {
+    private fun connectToDevice(
+        address: String,
+        channelHint: Int?,
+        uuid: UUID,
+        result: MethodChannel.Result,
+    ) {
         if (adapter == null || !hasBluetoothPermission()) {
             result.error("NO_PERMISSION", "Falta Bluetooth o el permiso", null)
             return
@@ -392,10 +427,18 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
             }
             try { adapter.cancelDiscovery() } catch (_: SecurityException) {}
             val attempts = mutableListOf<Pair<String, () -> BluetoothSocket>>(
-                "servicio" to { device.createRfcommSocketToServiceRecord(SYNC_UUID) },
-                "servicio sin cifrar" to { device.createInsecureRfcommSocketToServiceRecord(SYNC_UUID) },
+                "servicio" to { device.createRfcommSocketToServiceRecord(uuid) },
+                "servicio sin cifrar" to { device.createInsecureRfcommSocketToServiceRecord(uuid) },
             )
-            for (channel in listOfNotNull(channelHint, WINDOWS_HOST_CHANNEL).distinct()) {
+            // El canal 22 es el de Sincronizar en Windows. Transmitir sonido
+            // entre teléfonos se busca por UUID. El canal 23 solo se prueba
+            // si el QR trajo la pista de un anfitrión Windows.
+            val channels = if (uuid == SYNC_UUID) {
+                listOfNotNull(channelHint, WINDOWS_HOST_CHANNEL)
+            } else {
+                listOfNotNull(channelHint)
+            }
+            for (channel in channels.distinct()) {
                 attempts += "canal $channel" to { rfcommOnChannel(device, channel, secure = true) }
                 attempts += "canal $channel sin cifrar" to { rfcommOnChannel(device, channel, secure = false) }
             }
@@ -440,6 +483,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
             address, socket, DataInputStream(socket.inputStream), DataOutputStream(socket.outputStream)
         )
         connections[address] = conn
+        conn.writer = FrameWriteQueue(conn.output)
         activity.runOnUiThread {
             eventSink?.success(mapOf("type" to "connected", "deviceName" to name, "address" to address))
         }
@@ -509,6 +553,7 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                 abortIncomingFile(conn)
                 val stillOurs = connections[conn.address] === conn
                 connections.remove(conn.address, conn)
+                conn.writer?.close()
                 try { conn.socket.close() } catch (_: Exception) {}
                 if (stillOurs) {
                     emit(
@@ -615,12 +660,8 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
     }
 
     private fun writeFrame(conn: Connection, type: Int, payload: ByteArray) {
-        synchronized(conn) {
-            conn.output.writeByte(type)
-            conn.output.writeInt(payload.size)
-            conn.output.write(payload)
-            conn.output.flush()
-        }
+        val writer = conn.writer ?: throw IOException("La conexión ya se cerró")
+        writer.write(type, payload, live = type == FRAME_LIVE)
     }
 
     // Manda un archivo a UN invitado, en trozos: primero los últimos
@@ -670,13 +711,14 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
                         val n = minOf(CHUNK_SIZE.toLong(), end - offset).toInt()
                         raf.seek(offset)
                         raf.readFully(buffer, 0, n)
-                        synchronized(conn) {
-                            conn.output.writeByte(FRAME_FILE_CHUNK)
-                            conn.output.writeInt(n + 8)
-                            conn.output.writeLong(offset)
-                            conn.output.write(buffer, 0, n)
-                            conn.output.flush()
+                        // El trozo también sale por la cola: el control
+                        // puede pasar entre trozo y trozo, sin mezclar bytes.
+                        val payload = ByteArray(8 + n)
+                        for (i in 0 until 8) {
+                            payload[i] = (offset shr (56 - 8 * i)).toByte()
                         }
+                        System.arraycopy(buffer, 0, payload, 8, n)
+                        writeFrame(conn, FRAME_FILE_CHUNK, payload)
                         offset += n
                         sent += n
                         if (sent == total || sent - lastEmitted >= PROGRESS_STEP) {
@@ -790,12 +832,30 @@ class BluetoothSyncBridge(private val activity: MainActivity) {
         }
     }
 
+    private fun disconnectGuest(address: String, result: MethodChannel.Result) {
+        val conn = connections.remove(address)
+        if (conn != null) {
+            conn.cancelOutgoing = true
+            conn.writer?.close()
+            try { conn.socket.close() } catch (_: Exception) {}
+            emit(
+                mapOf(
+                    "type" to "disconnected",
+                    "reason" to "saludo vencido",
+                    "address" to address
+                )
+            )
+        }
+        result.success(null)
+    }
+
     private fun disconnect(result: MethodChannel.Result?) {
         running.set(false)
         try { serverSocket?.close() } catch (_: Exception) {}
         serverSocket = null
         for (conn in connections.values.toList()) {
             conn.cancelOutgoing = true
+            conn.writer?.close()
             try { conn.socket.close() } catch (_: Exception) {}
         }
         connections.clear()

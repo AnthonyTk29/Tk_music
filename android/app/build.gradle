@@ -60,6 +60,23 @@ android {
         multiDexEnabled true
     }
 
+    // Release: teléfonos de 32 y 64 bits. Nunca x86 ni x86_64.
+    // Debug no filtra: el emulador puede seguir en x86 o x86_64.
+    // Flutter 3.32 pasa -Ptarget-platform. El build normal manda
+    // android-arm,android-arm64,android-x64; aquí se descarta x64.
+    // Un APK de una sola ABI, por debajo de 25 MB:
+    //   flutter build apk --release --target-platform android-arm
+    //   flutter build apk --release --target-platform android-arm64
+    def armAbis = [
+        'android-arm'  : 'armeabi-v7a',
+        'android-arm64': 'arm64-v8a',
+    ]
+    def requestedPlatforms = (project.findProperty('target-platform') ?: 'android-arm,android-arm64').toString()
+    def releaseAbis = requestedPlatforms.split(',').collect { armAbis[it.trim()] }.findAll { it }
+    if (releaseAbis.isEmpty()) {
+        releaseAbis = ['armeabi-v7a', 'arm64-v8a']
+    }
+
     def keyPropertiesFile = rootProject.file('key.properties')
     def keyProperties = new Properties()
     if (keyPropertiesFile.exists()) {
@@ -76,6 +93,9 @@ android {
 
     buildTypes {
         release {
+            ndk {
+                abiFilters(*releaseAbis)
+            }
             if (keyPropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
@@ -86,6 +106,22 @@ android {
             // completas para esas dependencias.
             minifyEnabled false
             shrinkResources false
+        }
+    }
+
+    packaging {
+        jniLibs {
+            // Medido: sin esto el APK arm64 queda en ~37 MB porque las .so
+            // van sin comprimir. Comprimirlas baja el archivo por debajo de
+            // 25 MB; al instalar, Android las extrae y ocupan más en el
+            // teléfono. El objetivo pedido es el tamaño del archivo.
+            useLegacyPackaging true
+        }
+        resources {
+            excludes += [
+                '**/packages/media_kit/**',
+                'assets/flutter_assets/packages/media_kit/**',
+            ]
         }
     }
 
@@ -100,9 +136,47 @@ android {
 
 flutter {
     source '../..'
+    target 'lib/main_android.dart'
+}
+
+// `flutter build apk` pasa -Ptarget=lib/main.dart, el arranque de la PC.
+// La tarea de compilación de Android usa el punto de entrada sin Modo DJ.
+tasks.configureEach { task ->
+    if (task.name.startsWith('compileFlutterBuild')) {
+        task.doFirst {
+            task.targetPath = 'lib/main_android.dart'
+        }
+    }
+}
+
+// media_kit solo se usa en Windows. Su asset web no hace falta en el APK.
+def dropMediaKitWebAsset = { File root ->
+    if (root != null) delete new File(root, 'packages/media_kit')
+    if (root != null) delete new File(root, 'flutter_assets/packages/media_kit')
+}
+tasks.configureEach { task ->
+    if (task.name in ['mergeReleaseAssets', 'mergeDebugAssets', 'copyFlutterAssetsRelease', 'copyFlutterAssetsDebug']) {
+        task.doLast {
+            if (task.hasProperty('outputDir')) {
+                dropMediaKitWebAsset(task.outputDir.get().asFile)
+            }
+            if (task.hasProperty('destinationDir')) {
+                dropMediaKitWebAsset(task.destinationDir)
+            }
+        }
+    }
+    if (task.name in ['compressReleaseAssets', 'compressDebugAssets', 'packageRelease']) {
+        task.doFirst {
+            dropMediaKitWebAsset(file("$buildDir/intermediates/flutter/release/flutter_assets"))
+            dropMediaKitWebAsset(file("$buildDir/intermediates/flutter/debug/flutter_assets"))
+            dropMediaKitWebAsset(file("$buildDir/intermediates/assets/release/mergeReleaseAssets"))
+            dropMediaKitWebAsset(file("$buildDir/intermediates/assets/debug/mergeDebugAssets"))
+        }
+    }
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation 'com.google.firebase:firebase-crashlytics'
     // Componente NDK: sin esto, Crashlytics solo ve crashes Java/Kotlin —

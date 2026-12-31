@@ -39,8 +39,8 @@ class OrbitalBubbleView(context: Context) : View(context) {
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#3FD3FF")
         style = Paint.Style.STROKE
-        strokeWidth = dp(2.5f)
-        pathEffect = DashPathEffect(floatArrayOf(dp(7f), dp(5f)), 0f)
+        strokeWidth = dp(2.5f * SCALE)
+        pathEffect = DashPathEffect(floatArrayOf(dp(7f * SCALE), dp(5f * SCALE)), 0f)
     }
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#7EE7FF")
@@ -53,11 +53,12 @@ class OrbitalBubbleView(context: Context) : View(context) {
     private val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.parseColor("#1046D6")
         textAlign = Paint.Align.CENTER
-        textSize = dp(12f)
+        textSize = dp(12f * SCALE)
         isFakeBoldText = true
     }
     private var transmitting = false
     private var deviceCount = 0
+    private var listening = false
     private var angle = 0f
     private var animator: ValueAnimator? = null
     private var screenOn = true
@@ -70,9 +71,10 @@ class OrbitalBubbleView(context: Context) : View(context) {
         }
     }
 
-    fun bind(transmitting: Boolean, deviceCount: Int) {
+    fun bind(transmitting: Boolean, deviceCount: Int, listening: Boolean = false) {
         this.transmitting = transmitting
         this.deviceCount = deviceCount
+        this.listening = listening
         syncAnimation()
         invalidate()
     }
@@ -100,24 +102,28 @@ class OrbitalBubbleView(context: Context) : View(context) {
         val cx = width / 2f
         val cy = height / 2f
         val radius = min(width, height) / 2f
-        val bubbleRadius = radius - dp(14f)
+        val bubbleRadius = radius - dp(14f * SCALE)
+
+        if (listening && !transmitting) {
+            canvas.drawCircle(cx, cy, radius - dp(4f * SCALE), ring)
+        }
 
         if (transmitting) {
-            canvas.drawCircle(cx, cy, radius - dp(4f), ring)
+            canvas.drawCircle(cx, cy, radius - dp(4f * SCALE), ring)
             // Tres puntos sobre el anillo, como en el boceto.
             for (i in 0 until 3) {
                 val radians = Math.toRadians((angle + i * 120f).toDouble())
-                val orbit = radius - dp(4f)
+                val orbit = radius - dp(4f * SCALE)
                 canvas.drawCircle(
                     cx + (cos(radians) * orbit).toFloat(),
                     cy + (sin(radians) * orbit).toFloat(),
-                    dp(3.5f),
+                    dp(3.5f * SCALE),
                     dot,
                 )
             }
         }
 
-        canvas.drawCircle(cx, cy + dp(2f), bubbleRadius + dp(3f), shadow)
+        canvas.drawCircle(cx, cy + dp(2f * SCALE), bubbleRadius + dp(3f * SCALE), shadow)
         val image = logo
         if (image != null) {
             val dest = RectF(
@@ -132,9 +138,9 @@ class OrbitalBubbleView(context: Context) : View(context) {
         if (transmitting && deviceCount > 0) {
             val bx = cx + bubbleRadius * 0.72f
             val by = cy - bubbleRadius * 0.72f
-            canvas.drawCircle(bx, by, dp(9f), badge)
+            canvas.drawCircle(bx, by, dp(9f * SCALE), badge)
             val label = if (deviceCount > 9) "9+" else deviceCount.toString()
-            canvas.drawText(label, bx, by + dp(4f), badgeText)
+            canvas.drawText(label, bx, by + dp(4f * SCALE), badgeText)
         }
     }
 
@@ -202,4 +208,11 @@ class OrbitalBubbleView(context: Context) : View(context) {
     }
 
     private fun dp(value: Float): Float = value * resources.displayMetrics.density
+
+    companion object {
+        /// 96 dp era el tamaño anterior. 77 dp es un 20 % menos y sigue
+        /// por encima del mínimo táctil de 48 dp.
+        const val SIZE_DP = 77
+        private const val SCALE = SIZE_DP / 96f
+    }
 }

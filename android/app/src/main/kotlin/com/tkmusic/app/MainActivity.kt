@@ -304,9 +304,14 @@ class MainActivity : AudioServiceFragmentActivity() {
             })
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        floatingLiveBridge.fitBubbleOnScreen()
+    }
+
     override fun onDestroy() {
         bluetoothSyncBridge.shutdown()
-        floatingLiveBridge.shutdown()
+        floatingLiveBridge.detachFromActivity()
         analysisExecutor.shutdownNow()
         waveformExecutor.shutdownNow()
         spectrumExecutor.shutdownNow()

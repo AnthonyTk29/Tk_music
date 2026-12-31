@@ -8,6 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <!-- Captura de lo que suena el teléfono (Android 10+). Android pide
          RECORD_AUDIO para AudioPlaybackCapture; TK Music no graba el micrófono. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
@@ -32,6 +33,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Estas funciones las usa Sincronizar o la captura de audio. No deben
+         impedir instalar TK Music en un teléfono que no las tenga. -->
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.wifi" android:required="false" />
 
     <application
         android:name="${applicationName}"
@@ -70,6 +76,19 @@
             android:name=".LiveCaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection"/>
+
+        <!-- La burbuja sigue visible al minimizar o al quitar la app de
+             recientes. No usa mediaProjection: ese tipo solo arranca
+             después del consentimiento de captura. -->
+        <service
+            android:name=".BubbleForegroundService"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the floating music bubble visible over other apps"/>
+        </service>
 
         <service
             android:name="com.ryanheise.audioservice.AudioService"

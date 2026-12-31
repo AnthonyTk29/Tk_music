@@ -66,6 +66,22 @@ void main() {
     );
   });
 
+  test('live_status se lee y un tipo desconocido no se confunde', () {
+    final message = LiveProtocol.statusMessage(
+      streamId: 's1',
+      packets: true,
+      playing: true,
+      level: 40,
+    );
+    final status = LiveProtocol.parseStatus(message);
+    expect(status, isNotNull);
+    expect(status!.streamId, 's1');
+    expect(status.packets, isTrue);
+    expect(status.level, 40);
+    expect(LiveProtocol.parseStatus({'type': 'live_caps'}), isNull);
+    expect(LiveProtocol.isLiveType('live_status'), isTrue);
+  });
+
   test('Bluetooth usa mono a 24 kHz y Wi-Fi estéreo a 48 kHz', () {
     expect(LiveAudioFormat.forTransport('Bluetooth'), LiveAudioFormat.bluetooth);
     expect(LiveAudioFormat.forTransport('Wi-Fi'), LiveAudioFormat.wifi);

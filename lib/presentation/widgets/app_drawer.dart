@@ -4,10 +4,11 @@ import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/presentation/pages/settings_screen.dart';
 import 'package:tk_music/presentation/pages/about_screen.dart';
 import 'package:tk_music/presentation/pages/automix_screen.dart';
-import 'package:tk_music/presentation/pages/dj_screen.dart';
+import 'package:tk_music/services/desktop_hooks.dart';
 import 'package:tk_music/presentation/pages/equalizer_screen.dart';
 import 'package:tk_music/presentation/pages/external_storage_screen.dart';
 import 'package:tk_music/presentation/pages/help_screen.dart';
+import 'package:tk_music/presentation/navigation/open_broadcast.dart';
 import 'package:tk_music/presentation/pages/party_sync_screen.dart';
 import 'package:tk_music/presentation/pages/playlists_tab.dart';
 import 'package:tk_music/presentation/pages/security_screen.dart';
@@ -101,7 +102,11 @@ class AppDrawer extends StatelessWidget {
                       title: const Text('Modo DJ'),
                       subtitle: const Text(
                           'Dos decks, bucles, puntos, sincronía y grabación'),
-                      onTap: () => _push(context, const DjScreen()),
+                      onTap: () {
+                        final open = DesktopHooks.openDj;
+                        Navigator.of(context).pop();
+                        if (open != null) open(context);
+                      },
                     ),
                   ListTile(
                     leading: const Icon(Icons.speaker_group),
@@ -109,6 +114,17 @@ class AppDrawer extends StatelessWidget {
                     subtitle: const Text(
                         'Misma música a la vez por Wi-Fi o Bluetooth'),
                     onTap: () => _push(context, const PartySyncScreen()),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.cell_tower),
+                    title: const Text('Transmitir sonido'),
+                    subtitle: const Text(
+                        'Enlaza dispositivos y transmite lo que suena'),
+                    onTap: () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      openBroadcastScreen(nav);
+                    },
                   ),
                   ListTile(
                     leading: const Icon(Icons.equalizer),

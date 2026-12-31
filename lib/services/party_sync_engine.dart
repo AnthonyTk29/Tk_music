@@ -9,8 +9,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:tk_music/core/errors/app_error_code.dart';
 import 'package:tk_music/core/errors/app_exception.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/entities/song.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
+import 'package:tk_music/domain/sync/clock_offset.dart';
 
 import 'bluetooth_sync_bridge.dart';
 import 'wifi_sync_transport.dart';
@@ -20,6 +22,7 @@ import 'sync_transport.dart';
 import 'track_features.dart';
 import 'track_features_store.dart';
 import 'basic_player.dart';
+import 'channel_split_settings.dart';
 import 'sync_stream_server.dart';
 
 enum PartyRole { host, guest }
@@ -162,6 +165,10 @@ class GuestInfo {
   final Set<String> hasTracks = {};
   final Set<String> failedTracks = {};
   String? sendingTrackId;
+
+  /// Qué lado de la canción suena en ese dispositivo. `null` = su versión
+  /// de TK Music (o su plataforma) no sabe separar los lados.
+  AudioChannels? channels;
   double sendingProgress = 0;
   bool _pumping = false;
 }
@@ -212,6 +219,7 @@ class PartySyncEngine extends ChangeNotifier {
   PartySyncEngine({SyncTransport? transport, this.localName = 'Anfitrión'})
       : _bridge = transport ?? BluetoothSyncService() {
     unawaited(_loadLatency());
+    ChannelSplitSettings.instance.addListener(_onChannelSplitChanged);
   }
 
   final SyncTransport _bridge;
@@ -258,6 +266,57 @@ class PartySyncEngine extends ChangeNotifier {
     } catch (_) {}
   }
 
+  /// Qué lado de la canción suena en ESTE dispositivo. Lo elige el
+  /// anfitrión para cada uno ("Canales por dispositivo" en Ajustes).
+  AudioChannels channels = AudioChannels.both;
+
+  /// ¿Este dispositivo puede separar los lados?
+  bool get supportsChannels => BasicPlayer.supportsChannels;
+
+  Future<void> _applyChannels(AudioChannels value) async {
+    if (channels == value) return;
+    channels = value;
+    if (!_disposed) notifyListeners();
+    try {
+      await _player.setChannels(value);
+    } catch (e) {
+      debugPrint('No se pudo cambiar el canal: $e');
+    }
+  }
+
+  /// Anfitrión: qué lado suena en este dispositivo.
+  Future<void> setOwnChannels(AudioChannels value) async {
+    if (!isHost || !ChannelSplitSettings.instance.enabled) return;
+    await _applyChannels(value);
+  }
+
+  /// Anfitrión: qué lado suena en el invitado [address].
+  Future<void> setGuestChannels(String address, AudioChannels value) async {
+    if (!isHost || !ChannelSplitSettings.instance.enabled) return;
+    await _sendGuestChannels(_guests[address], value);
+  }
+
+  Future<void> _sendGuestChannels(GuestInfo? guest, AudioChannels value) async {
+    if (guest == null || guest.channels == null || guest.channels == value) {
+      return;
+    }
+    guest.channels = value;
+    notifyListeners();
+    await _sendTo(guest.address, {'type': 'channels', 'value': value.name});
+  }
+
+  /// Anfitrión: si se apagó el ajuste, todos vuelven a la canción completa.
+  void _onChannelSplitChanged() {
+    if (_disposed || !isHost) return;
+    if (!ChannelSplitSettings.instance.enabled) {
+      unawaited(_applyChannels(AudioChannels.both));
+      for (final guest in guests) {
+        unawaited(_sendGuestChannels(guest, AudioChannels.both));
+      }
+    }
+    notifyListeners();
+  }
+
   /// Lo que se está escuchando ahora en este dispositivo (la posición del
   /// reproductor menos el retraso de su parlante).
   int get _audiblePositionMs => _player.position.inMilliseconds - latencyMs;
@@ -291,7 +350,8 @@ class PartySyncEngine extends ChangeNotifier {
   Timer? _clockRefreshTimer;
 
   /// Mediciones de reloj de la ronda en curso: (diferencia, ida y vuelta).
-  final List<(int offset, int rtt)> _clockSamples = [];
+  final _clockEstimator = ClockOffsetEstimator();
+  int _clockSampleCount = 0;
   bool _clockRoundOpen = false;
 
   static const maxGuests = 6;
@@ -591,6 +651,8 @@ class PartySyncEngine extends ChangeNotifier {
               for (final track in queue)
                 if (track.localPath != null) track.id,
             ],
+            // Al reconectarse conserva el lado que tenía.
+            if (supportsChannels) 'channels': channels.name,
           });
           unawaited(_runClockSync());
           // Canciones que este invitado agregó y no terminaron de subir
@@ -712,6 +774,10 @@ class PartySyncEngine extends ChangeNotifier {
         if (guest == null) return;
         guest.hasTracks
             .addAll((payload['have'] as List? ?? const []).cast<String>());
+        guest.channels = AudioChannels.tryParse(payload['channels']);
+        if (!ChannelSplitSettings.instance.enabled) {
+          await _sendGuestChannels(guest, AudioChannels.both);
+        }
         await _welcomeGuest(guest);
       case 'clock_ping':
         // Respuesta dirigida solo a ESE invitado (cada uno tiene su t0).
@@ -808,12 +874,28 @@ class PartySyncEngine extends ChangeNotifier {
               source: payload['source'] as String? ?? 'anfitrión');
           notifyListeners();
         }
+      case 'channels':
+        final value = AudioChannels.tryParse(payload['value']);
+        if (isGuest && value != null) await _applyChannels(value);
       case 'resync':
         await resync();
       case 'stop_session':
         await stop();
         statusMessage = 'El anfitrión terminó la sesión';
         if (!_disposed) notifyListeners();
+      case 'live_hello':
+        // Un invitado de Transmitir sonido llegó a este anfitrión.
+        if (isHost) {
+          await _sendTo(from, {'type': 'wrong_module', 'module': 'sync'});
+          statusMessage =
+              'Ese dispositivo intentó unirse desde Transmitir sonido.';
+          notifyListeners();
+        }
+      case 'wrong_module':
+        statusMessage = payload['module'] == 'live'
+            ? 'Ese anfitrión es de Transmitir sonido, no de Sincronizar.'
+            : 'Ese anfitrión es de otro módulo.';
+        notifyListeners();
       default:
         // Tipos nuevos (audio en vivo, etc.): una versión que no los
         // conoce los ignora y la sesión de siempre sigue igual.
@@ -1608,7 +1690,8 @@ class PartySyncEngine extends ChangeNotifier {
   Future<void> _runClockSync() async {
     if (_clockSyncRunning) return;
     _clockSyncRunning = true;
-    _clockSamples.clear();
+    _clockEstimator.reset();
+    _clockSampleCount = 0;
     _clockRoundOpen = true;
     try {
       for (var i = 0; i < _clockPings; i++) {
@@ -1629,25 +1712,22 @@ class PartySyncEngine extends ChangeNotifier {
     final t1 = payload['t1'] as int;
     final t2 = payload['t2'] as int;
     final t3 = _nowMs;
-    final rtt = (t3 - t0) - (t2 - t1);
-    if (rtt < 0) return;
-    _clockSamples.add((((t1 - t0) + (t2 - t3)) ~/ 2, rtt));
-    if (_clockSamples.length >= _clockPings) _finishClockRound();
+    if (!_clockEstimator.addRoundTrip(t0: t0, t1: t1, t2: t2, t3: t3)) return;
+    _clockSampleCount++;
+    if (_clockSampleCount >= _clockPings) _finishClockRound();
   }
 
   /// Cierra la ronda: la diferencia de reloj sale del promedio de las 3
   /// mediciones más rápidas.
   void _finishClockRound() {
-    if (!_clockRoundOpen || _clockSamples.isEmpty) return;
+    if (!_clockRoundOpen) return;
+    final sample = _clockEstimator.finish();
+    if (sample == null) return;
     _clockRoundOpen = false;
-    final best = [..._clockSamples]..sort((a, b) => a.$2.compareTo(b.$2));
-    _clockSamples.clear();
-    final top = best.take(3).toList();
-    final offset =
-        (top.map((s) => s.$1).reduce((a, b) => a + b) / top.length).round();
-    clockRttMs = top.first.$2;
+    _clockSampleCount = 0;
+    clockRttMs = sample.rttMs;
     final first = _clockOffset == null;
-    _clockOffset = Duration(milliseconds: offset);
+    _clockOffset = Duration(milliseconds: sample.offsetMs);
     if (first) {
       _clockRefreshTimer?.cancel();
       _clockRefreshTimer = Timer.periodic(_clockRefreshInterval, (_) {
@@ -1862,6 +1942,7 @@ class PartySyncEngine extends ChangeNotifier {
     driftMs = null;
     clockRttMs = null;
     await _player.stop();
+    await _applyChannels(AudioChannels.both);
     if (isHost) await _broadcastControl({'type': 'stop_session'});
     await _streamServer.close();
     try {
@@ -1910,6 +1991,7 @@ class PartySyncEngine extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    ChannelSplitSettings.instance.removeListener(_onChannelSplitChanged);
     unawaited(_reactions.close());
     _driftTimer?.cancel();
     _correctionTimer?.cancel();

@@ -16,17 +16,18 @@ enum JitterPullKind {
 }
 
 class JitterPull {
-  const JitterPull._(this.kind, this.pcm, this.sequence);
+  const JitterPull._(this.kind, this.pcm, this.sequence, [this.captureMs]);
 
   const JitterPull.waiting() : this._(JitterPullKind.waiting, null, null);
-  const JitterPull.ready(Uint8List pcm, int sequence)
-      : this._(JitterPullKind.ready, pcm, sequence);
+  const JitterPull.ready(Uint8List pcm, int sequence, [int? captureMs])
+      : this._(JitterPullKind.ready, pcm, sequence, captureMs);
   const JitterPull.missing(int sequence)
       : this._(JitterPullKind.missing, null, sequence);
 
   final JitterPullKind kind;
   final Uint8List? pcm;
   final int? sequence;
+  final int? captureMs;
 }
 
 /// Búfer de fluctuación para el audio en vivo.
@@ -46,6 +47,9 @@ class JitterBuffer {
   /// 3 paquetes de 20 ms = 60 ms de colchón.
   final int targetPackets;
 
+  /// Si no es null, arranca con esta cantidad en vez de [targetPackets].
+  int? startPackets;
+
   /// Más de esto, la demora ya se nota y conviene saltar.
   final int maxPackets;
 
@@ -59,6 +63,23 @@ class JitterBuffer {
   int received = 0;
 
   int get bufferedPackets => _packets.length;
+
+  /// El siguiente paquete, sin sacarlo. `null` si todavía no arrancó.
+  LivePacket? get nextPacket {
+    if (!_started) return null;
+    final next = _nextSequence;
+    if (next == null) return null;
+    return _packets[next];
+  }
+
+  /// Tira el siguiente paquete porque llegó tarde.
+  void dropNext() {
+    final next = _nextSequence;
+    if (next == null) return;
+    if (_packets.remove(next) != null) droppedLate++;
+    _nextSequence = next + 1;
+  }
+
   bool get started => _started;
 
   /// Demora objetivo en milisegundos, según el tamaño de paquete.
@@ -97,7 +118,8 @@ class JitterBuffer {
   /// avanza igual.
   JitterPull pull() {
     if (!_started) {
-      if (_packets.length < targetPackets) return const JitterPull.waiting();
+      final need = startPackets ?? targetPackets;
+      if (_packets.length < need) return const JitterPull.waiting();
       _started = true;
       _nextSequence = _lowestSequence();
     }
@@ -107,7 +129,7 @@ class JitterBuffer {
     final packet = _packets.remove(next);
     _nextSequence = next + 1;
     if (packet != null) {
-      return JitterPull.ready(packet.pcm, packet.sequence);
+      return JitterPull.ready(packet.pcm, packet.sequence, packet.captureMs);
     }
     // Si no queda nada, no inventamos silencio para siempre: esperamos.
     if (_packets.isEmpty) {

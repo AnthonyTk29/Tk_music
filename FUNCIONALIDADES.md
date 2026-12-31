@@ -1,6 +1,6 @@
 # TK Music — Funcionalidades
 
-Reproductor de música para **Android** y **Windows** (con soporte parcial para Linux y macOS). Reproduce la música del dispositivo y también **música en línea** gratis y legal. Permite escuchar lo mismo a la vez en varios dispositivos por **Wi-Fi o Bluetooth**, con letras sincronizadas, karaoke, reacciones y mezcla automática estilo DJ.
+Reproductor de música para **Android** y **Windows** (con soporte parcial para Linux y macOS). El APK de release se genera con `flutter build apk --release` y queda en `build/app/outputs/flutter-apk/app-release.apk`, con `armeabi-v7a` y `arm64-v8a`. Para un APK de una sola ABI: `flutter build apk --release --target-platform android-arm` o `--target-platform android-arm64`. El APK de Android no incluye el Modo DJ ni el reproductor de la PC. Reproduce la música del dispositivo y también **música en línea** gratis y legal. Permite escuchar lo mismo a la vez en varios dispositivos por **Wi-Fi o Bluetooth**, con letras sincronizadas, karaoke, reacciones y mezcla automática estilo DJ.
 
 ---
 
@@ -293,17 +293,28 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - **Ajuste fino por dispositivo ("Sincronía"):** el **retraso de este dispositivo** (−600 a +600 ms, de a 10 o 50) compensa el parlante: uno Bluetooth suma 150–300 ms que ningún reproductor informa. Se escucha el cambio en el momento y queda guardado. El invitado ve además su desfase medido ("Muy bien · +3 ms").
 - Probado de punta a punta con dos reproductores reales conectados por Wi-Fi: **0–2 ms** de diferencia, y con +100 ms de ajuste el invitado queda 100 ms adelante.
 
+**Canales por dispositivo (L / R)**
+- Se prende en **Ajustes → Canales por dispositivo (L / R)** del **anfitrión**. Viene **apagado**: todos reproducen la canción completa, como siempre.
+- Prendido, el anfitrión ve los botones **L** y **R** en cada dispositivo conectado y en el suyo. Con solo **L**, ese equipo reproduce únicamente el lado izquierdo de la canción, por sus dos parlantes, y queda **en silencio** en los tramos que solo suenan a la derecha. Con **R**, al revés. Con los dos, suena completa. Siempre queda al menos uno prendido.
+- Se cambia mientras suena, sin perder la sincronía. El invitado ve qué lado le tocó y lo conserva si se reconecta.
+- Una canción grabada en **mono** suena igual en todos: no tiene dos lados.
+- Los invitados necesitan esta versión de TK Music (Android o desktop); en los que no la tienen, los botones salen deshabilitados.
+- El mismo ajuste vale para **Transmitir sonido**. Quien transmite elige el lado de cada receptor. El parlante de quien transmite no se cambia: sigue sonando la otra app. Por **Wi-Fi** el vivo es estéreo y se separa. Por **Bluetooth** viaja en mono: los dos lados son la misma señal. Tocar el último lado prendido no lo apaga: siempre queda al menos uno.
+
 **Recuperación**
 - **Resincronizar** (invitado) o **Resincronizar invitados** (anfitrión): vuelve a medir el reloj y se alinea con lo que suena.
 - **Reconectar** si se corta la conexión, sin volver a bajar lo que ya tenía.
 
 **Burbuja flotante y sonido en vivo**
-- En **Ajustes → Modo flotante** se prende una burbuja, como las de Messenger, que queda encima de otras apps (Android) o de otras ventanas (Windows).
-- Con una sesión de **Sincronizar** abierta, la burbuja captura **lo que el equipo está reproduciendo** (un video, otra app de música) y lo manda en vivo solo a los dispositivos que elijas. No usa el micrófono.
+- En **Ajustes → Modo flotante** se prende una burbuja, como las de Messenger, que queda encima de otras apps (Android) o de otras ventanas (Windows). No hace falta una sesión de Sincronizar para verla.
+- Si falta el permiso **Mostrar sobre otras apps**, la app lo explica y abre esa pantalla de Android. Al volver, comprueba el permiso y muestra la burbuja. Si no se concede, Ajustes lo indica y ofrece reintentar.
+- La burbuja sigue visible al minimizar la app y, en Android, al quitarla de recientes, hasta arrastrarla a la X o apagar el modo. Si al quitarla de recientes no se puede conservar la sesión, la burbuja queda en reposo y al tocarla se reabre TK Music.
+- Sin sesión o sin dispositivos, el panel dice que no hay dispositivos conectados y muestra **Conectar dispositivos**, que abre Sincronizar. Transmitir queda deshabilitado hasta tener al menos uno.
+- Con una sesión de **Sincronizar** abierta, la burbuja captura **lo que el equipo está reproduciendo** (un video, otra app de música) y lo manda en vivo solo a los dispositivos que elijas. No usa el micrófono. Salir de Sincronizar con el modo activo conserva la sesión.
 - Al tocarla se abre un panel con los dispositivos conectados, un interruptor y el volumen de cada uno, y el botón **Transmitir** / **Detener**.
 - Mientras transmite, la burbuja muestra un anillo que gira y la cantidad de dispositivos que reciben el sonido. En reposo el anillo no gira. Se detiene al ocultar la burbuja o apagar la pantalla, y no gira si en Android están desactivadas las animaciones.
 - En Android, arrastrarla a la **X** de abajo la oculta y apaga el modo. En Windows, el clic derecho tiene **Abrir panel**, **Detener transmisión** y **Ocultar burbuja**.
-- Hace falta **Android 10 o superior**. Android pide compartir la pantalla en cada transmisión: es el permiso del sistema para capturar el audio de reproducción, no una grabación de la pantalla para guardarla. También hace falta **Mostrar sobre otras apps**.
+- La burbuja se puede mostrar antes de Android 10. Transmitir el sonido del teléfono necesita **Android 10 o superior**; en un equipo anterior el panel lo explica y no falla. Android pide compartir la pantalla en cada transmisión: es el permiso del sistema para capturar el audio de reproducción, no una grabación de la pantalla para guardarla. También hace falta **Mostrar sobre otras apps**.
 - Algunas apps no dejan capturar lo que reproducen y entregan silencio. Si el silencio dura, la app lo avisa. Que YouTube lo permita en un teléfono concreto hay que probarlo en ese equipo: no está confirmado.
 - En Windows la fuente es el sonido de la PC (loopback). La grabación de la mezcla del Modo DJ sigue igual, a un WAV.
 - El audio viaja por la misma sesión (Wi-Fi o Bluetooth) y **solo a los dispositivos elegidos**. Una versión anterior de TK Music ignora el vivo y sigue sincronizando canciones como siempre.

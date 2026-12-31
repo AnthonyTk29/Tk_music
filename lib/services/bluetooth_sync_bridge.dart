@@ -23,11 +23,13 @@ class SyncCapacity {
     required this.supported,
     required this.maxConcurrent,
     this.reason,
+    this.enabled = true,
   });
 
   final bool supported;
   final int maxConcurrent;
   final String? reason;
+  final bool enabled;
 }
 
 sealed class BluetoothSyncEvent {}
@@ -155,6 +157,20 @@ class FileAbortedEvent extends BluetoothSyncEvent {
 /// lógica de sincronización en sí vive en [PartySyncEngine]; esto solo
 /// entrega los eventos crudos. Ver BluetoothSyncBridge.kt.
 class BluetoothSyncService implements SyncTransport {
+  BluetoothSyncService({
+    this.serviceUuid = syncServiceUuid,
+    this.serviceName = 'tk_music_sync',
+    this.windowsChannel = 22,
+  });
+
+  /// Sincronizar. Transmitir sonido usa [liveServiceUuid] y el canal 23.
+  static const syncServiceUuid = '8ce255c0-200a-11e0-ac64-0800200c9a66';
+  static const liveServiceUuid = '8ce255c1-200a-11e0-ac64-0800200c9a66';
+
+  final String serviceUuid;
+  final String serviceName;
+  final int windowsChannel;
+
   @override
   String get label => 'Bluetooth';
 
@@ -288,7 +304,11 @@ class BluetoothSyncService implements SyncTransport {
   }
 
   @override
-  Future<void> startHosting() => _channel.invokeMethod('startHosting');
+  Future<void> startHosting() => _channel.invokeMethod('startHosting', {
+        'uuid': serviceUuid,
+        'serviceName': serviceName,
+        'channel': windowsChannel,
+      });
 
   /// Direcciones de los dispositivos que tienen una sesión Bluetooth activa
   /// en este momento (no solo los conectados a esta app: cualquier ACL
@@ -310,6 +330,7 @@ class BluetoothSyncService implements SyncTransport {
       supported: result['supported'] as bool? ?? false,
       maxConcurrent: result['maxConcurrent'] as int? ?? 0,
       reason: result['reason'] as String?,
+      enabled: result['enabled'] as bool? ?? true,
     );
   }
 
@@ -319,6 +340,9 @@ class BluetoothSyncService implements SyncTransport {
   Future<void> connectToDevice(String address) =>
       _channel.invokeMethod('connectToDevice', {
         'address': address,
+        'uuid': serviceUuid,
+        // El canal directo solo va si el QR lo trajo (anfitrión Windows).
+        // Entre teléfonos Android el servicio se busca por UUID.
         if (channelHints[address.toUpperCase()] != null)
           'channel': channelHints[address.toUpperCase()],
       });
@@ -381,6 +405,10 @@ class BluetoothSyncService implements SyncTransport {
 
   @override
   Future<void> disconnect() => _channel.invokeMethod('disconnect');
+
+  @override
+  Future<void> disconnectGuest(String address) =>
+      _channel.invokeMethod('disconnectGuest', {'address': address});
 
   static Uint8List _liveBytes(Object? raw) {
     if (raw is Uint8List) return raw;

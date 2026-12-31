@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'package:tk_music/presentation/widgets/app_header.dart';
 import 'package:tk_music/core/platform.dart';
+import 'package:tk_music/domain/broadcast/broadcast_invite.dart';
 import 'package:tk_music/services/qr_image_decoder.dart';
 import 'package:tk_music/services/sync_invite.dart';
 
@@ -42,13 +43,14 @@ class _QrScanScreenState extends State<QrScanScreen> {
 
   void _onText(String? text) {
     if (_done || text == null || !mounted) return;
-    final invite = SyncInvite.parse(text);
-    if (invite == null) {
+    final sync = SyncInvite.parse(text);
+    final live = BroadcastInvite.parse(text);
+    if (sync == null && live == null) {
       setState(() => _hint = 'Ese QR no es de una sala de TK Music.');
       return;
     }
     _done = true;
-    Navigator.of(context).pop(invite);
+    Navigator.of(context).pop(text);
   }
 
   Future<void> _pickImage() async {
@@ -81,8 +83,7 @@ class _QrScanScreenState extends State<QrScanScreen> {
               padding: const EdgeInsets.all(20),
               children: [
                 Text(
-                  'Apuntá la cámara al QR que muestra el anfitrión en '
-                  '"Sincronizar con otro dispositivo".',
+                  'Apunta la cámara al QR que muestra el anfitrión.',
                   style: theme.textTheme.bodyLarge,
                   textAlign: TextAlign.center,
                 ),

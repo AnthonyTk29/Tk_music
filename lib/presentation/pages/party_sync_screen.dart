@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'package:tk_music/core/di/service_locator.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/entities/playlist.dart';
 import 'package:tk_music/domain/entities/song.dart';
 import 'package:tk_music/presentation/pages/qr_scan_screen.dart';
@@ -13,16 +14,18 @@ import 'package:tk_music/presentation/widgets/app_header.dart';
 import 'package:tk_music/presentation/widgets/app_logo.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
 import 'package:tk_music/presentation/widgets/artwork_backdrop.dart';
+import 'package:tk_music/presentation/widgets/channel_side_buttons.dart';
 import 'package:tk_music/presentation/widgets/lyrics_view.dart';
 import 'package:tk_music/presentation/widgets/song_artwork.dart';
 import 'package:tk_music/presentation/widgets/sync_invite_card.dart';
 import 'package:tk_music/core/platform.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/device_name.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
-import 'package:tk_music/services/floating_mode_settings.dart';
-import 'package:tk_music/services/live/live_stream_session.dart';
-import 'package:tk_music/services/live/party_session.dart';
-import 'package:tk_music/services/live/platform_live_io.dart';
+import 'package:tk_music/domain/broadcast/broadcast_invite.dart';
+import 'package:tk_music/services/broadcast/broadcast_session.dart';
+import 'package:tk_music/services/broadcast/link_conflict.dart';
+
 import 'package:tk_music/services/party_sync_engine.dart';
 import 'package:tk_music/services/playlist_store.dart';
 import 'package:tk_music/services/sync_invite.dart';
@@ -44,7 +47,6 @@ class PartySyncScreen extends StatefulWidget {
 
 class _PartySyncScreenState extends State<PartySyncScreen> {
   PartySyncEngine _engine = PartySyncEngine();
-  LiveStreamSession? _live;
   _Step _step = _Step.chooseRole;
 
   /// Wi-Fi (recomendado: más rápido, más alcance y más invitados) o
@@ -70,30 +72,7 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   void initState() {
     super.initState();
     if (isAudioAvailable) sl<AudioHandler>().pause();
-    final held = PartySession.instance;
-    if (held.heldForBubble && held.engine != null) {
-      _engine.dispose();
-      _engine = held.engine!;
-      _live = held.live;
-    }
     unawaited(_loadDeviceName());
-  }
-
-  /// Engancha el audio en vivo a la sesión actual.
-  void _ensureLive() {
-    if (_live != null) return;
-    final io = createLiveIo();
-    _live = LiveStreamSession(
-      engine: _engine,
-      capture: io.capture,
-      sink: io.sink,
-      overlay: io.overlay,
-      localName: _deviceName,
-    );
-    PartySession.instance.attach(_engine, _live!);
-    if (FloatingModeSettings.instance.enabled) {
-      unawaited(_live!.setMode(true));
-    }
   }
 
   /// Cómo lo ven los demás (lista de anfitriones, reacciones).
@@ -113,8 +92,6 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
           : null,
       localName: _deviceName,
     );
-    _live?.dispose();
-    _live = null;
     old.dispose();
   }
 
@@ -122,18 +99,12 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   void dispose() {
     _roomName.dispose();
     _aclSub?.cancel();
-    // Salir con la flecha de atrás también cierra la sesión Bluetooth: si
-    // no, la conexión quedaba abierta del lado nativo.
+    // Salir con la flecha de atrás cierra la sesión. Transmitir sonido es
+    // otro módulo y conserva su propio enlace.
     final engine = _engine;
-    final keep = FloatingModeSettings.instance.enabled &&
-        engine.status != PartySyncStatus.idle;
-    if (keep) {
-      _ensureLive();
-      PartySession.instance.hold();
-    } else {
-      _live?.dispose();
-      unawaited(engine.stop().whenComplete(engine.dispose));
-    }
+    LinkActivity.syncActive = false;
+    LinkActivity.stopSync = null;
+    unawaited(engine.stop().whenComplete(engine.dispose));
     super.dispose();
   }
 
@@ -226,8 +197,11 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   }
 
   Widget _buildStep() {
+    LinkActivity.syncActive = _engine.status != PartySyncStatus.idle;
+    if (LinkActivity.syncActive) {
+      LinkActivity.stopSync = () => _engine.stop();
+    }
     if (_engine.status != PartySyncStatus.idle) {
-      _ensureLive();
       return _SessionView(
         engine: _engine,
         room: _room,
@@ -386,8 +360,38 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
     if (songs != null && songs.isNotEmpty) await _engine.addSongs(songs);
   }
 
+  Future<bool> _closeBroadcastIfNeeded() async {
+    final other = BroadcastSession.active;
+    if (other == null || !other.isActive) return true;
+    final conflict = const LinkConflict(
+      active: LinkModule.broadcast,
+      requested: LinkModule.sync,
+    );
+    final close = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Hay otro enlace abierto'),
+        content: Text(conflict.message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Volver'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Cerrar Transmitir sonido'),
+          ),
+        ],
+      ),
+    );
+    if (close != true) return false;
+    await other.stop();
+    return true;
+  }
+
   Future<void> _startHost() async {
     if (_selectedSongs.isEmpty) return;
+    if (!await _closeBroadcastIfNeeded()) return;
     setState(() => _prepareEngine(host: true));
     // Sin lista de invitados esperados (Wi-Fi, o Bluetooth con los que se
     // unen escaneando el QR): el anfitrión arranca cuando quiere y los que
@@ -399,6 +403,7 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   }
 
   Future<void> _joinAsGuest(PairedBluetoothDevice host) async {
+    if (!await _closeBroadcastIfNeeded()) return;
     setState(_prepareEngine);
     await _engine.joinAsGuest(host);
   }
@@ -406,10 +411,22 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   /// "Unirse con QR": escanea el código del anfitrión y se conecta solo,
   /// por Wi-Fi o por Bluetooth según lo que diga el QR.
   Future<void> _joinWithQr() async {
-    final invite = await Navigator.of(context).push<SyncInvite>(
+    final scanned = await Navigator.of(context).push<String>(
       MaterialPageRoute(builder: (_) => const QrScanScreen()),
     );
-    if (invite == null || !mounted) return;
+    if (scanned == null || !mounted) return;
+    if (BroadcastInvite.isSyncInvite(scanned) == false &&
+        BroadcastInvite.parse(scanned) != null) {
+      _showQrProblem(
+        'Este QR es de Transmitir sonido, no de Sincronizar. Ábrelo desde Transmitir sonido.',
+      );
+      return;
+    }
+    final invite = SyncInvite.parse(scanned);
+    if (invite == null) {
+      _showQrProblem('Ese QR no es de Sincronizar.');
+      return;
+    }
 
     if (invite.transport == InviteTransport.wifi) {
       final own = await WifiSyncService.localAddresses();
@@ -486,13 +503,7 @@ class _PartySyncScreenState extends State<PartySyncScreen> {
   }
 
   Future<void> _exitSession() async {
-    if (PartySession.instance.engine == _engine) {
-      await PartySession.instance.release();
-      _live = null;
-      _engine = PartySyncEngine();
-    } else {
-      await _engine.stop();
-    }
+    await _engine.stop();
     setState(() {
       _step = _Step.chooseRole;
       _selectedGuestDevices.clear();
@@ -1063,6 +1074,25 @@ class _SessionViewState extends State<_SessionView> {
           const SizedBox(height: 12),
           _ReactionBar(engine: engine),
         ],
+        if (engine.isGuest && engine.channels != AudioChannels.both) ...[
+          const SizedBox(height: 12),
+          _ChannelNotice(engine.channels),
+        ],
+        if (engine.isHost && ChannelSplitSettings.instance.enabled) ...[
+          const SizedBox(height: 20),
+          const _SectionTitle('Este dispositivo'),
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.speaker),
+            title: Text(engine.localName),
+            subtitle: Text(channelSideLabel(engine.channels)),
+            trailing: ChannelSideButtons(
+              value: engine.supportsChannels ? engine.channels : null,
+              onChanged: engine.setOwnChannels,
+            ),
+          ),
+        ],
         if (engine.isHost && engine.guests.isNotEmpty) ...[
           const SizedBox(height: 20),
           _SectionTitle('Invitados (${engine.connectedGuestCount})'),
@@ -1539,6 +1569,33 @@ class _ProgressLine extends StatelessWidget {
   }
 }
 
+/// Invitado: el anfitrión le dejó un solo lado de la canción. Sin este
+/// aviso, un tramo en silencio parecería una falla.
+class _ChannelNotice extends StatelessWidget {
+  const _ChannelNotice(this.channels);
+
+  final AudioChannels channels;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.surround_sound_outlined,
+            size: 18, color: theme.colorScheme.primary),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            '${channelSideLabel(channels)}, elegido por el anfitrión',
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _GuestTile extends StatelessWidget {
   const _GuestTile({required this.engine, required this.guest});
 
@@ -1574,6 +1631,13 @@ class _GuestTile extends StatelessWidget {
       ),
       title: Text(guest.name),
       subtitle: Text(subtitle),
+      trailing: ChannelSplitSettings.instance.enabled
+          ? ChannelSideButtons(
+              value: guest.channels,
+              onChanged: (value) =>
+                  engine.setGuestChannels(guest.address, value),
+            )
+          : null,
     );
   }
 }

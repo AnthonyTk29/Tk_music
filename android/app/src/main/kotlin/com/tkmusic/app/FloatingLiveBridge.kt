@@ -41,13 +41,16 @@ import kotlin.math.abs
 
 /// Burbuja, captura de lo que suena (nunca el micrófono) y reproducción
 /// del audio en vivo. Canal tk_music/floating_live.
-class FloatingLiveBridge(private val activity: Activity) {
+class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
     companion object {
         const val CAPTURE_REQUEST = 4301
         const val OVERLAY_REQUEST = 4302
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val bubblePrefs = "tk_music_bubble"
+    private val bubbleXKey = "x"
+    private val bubbleYKey = "y"
     private var eventSink: EventChannel.EventSink? = null
     private var pendingCapture: MethodChannel.Result? = null
     private var projection: MediaProjection? = null
@@ -55,12 +58,45 @@ class FloatingLiveBridge(private val activity: Activity) {
     private var capturing = false
     private val pendingPcm = ArrayList<Byte>()
     private var track: AudioTrack? = null
+    private var framesWritten = 0L
     private var volume = 1f
 
-    private var bubble: View? = null
-    private var panel: View? = null
-    private var closeTarget: View? = null
-    private var bubbleParams: WindowManager.LayoutParams? = null
+    private var bubble: View?
+        get() = BubbleOverlayStore.bubble
+        set(value) { BubbleOverlayStore.bubble = value }
+    private var lastNotice: String? = null
+    private var panel: View?
+        get() = BubbleOverlayStore.panel
+        set(value) { BubbleOverlayStore.panel = value }
+    private var closeTarget: View?
+        get() = BubbleOverlayStore.closeTarget
+        set(value) { BubbleOverlayStore.closeTarget = value }
+    private var bubbleParams: WindowManager.LayoutParams?
+        get() = BubbleOverlayStore.bubbleParams
+        set(value) { BubbleOverlayStore.bubbleParams = value }
+
+    private val attachToken: Int
+
+    init {
+        val app = activity.applicationContext
+        BubbleOverlayStore.openApp = {
+            val intent = Intent(app, MainActivity::class.java)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            app.startActivity(intent)
+        }
+        BubbleOverlayStore.hideAndDisable = {
+            BubbleOverlayStore.hideAll(app)
+            BubbleForegroundService.stop(app)
+            app.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("flutter.settings.floatingMode", false)
+                .apply()
+        }
+        BubbleOverlayStore.onHideRequested = {
+            BubbleOverlayStore.dispatcher.dispatch("hide")
+        }
+        attachToken = BubbleOverlayStore.dispatcher.attach(this)
+    }
 
     fun setEventSink(sink: EventChannel.EventSink?) {
         eventSink = sink
@@ -101,6 +137,7 @@ class FloatingLiveBridge(private val activity: Activity) {
                 stopPlayer()
                 result.success(null)
             }
+            "playTiming" -> result.success(playTiming())
             "overlayPermission" -> result.success(overlayPermission())
             "overlayRequest" -> {
                 requestOverlay()
@@ -112,6 +149,12 @@ class FloatingLiveBridge(private val activity: Activity) {
             }
             "overlayHide" -> {
                 hideOverlay()
+                BubbleForegroundService.stop(activity)
+                result.success(null)
+            }
+            "overlayKeepAlive" -> {
+                requestNotificationPermission()
+                BubbleForegroundService.start(activity)
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -196,7 +239,7 @@ class FloatingLiveBridge(private val activity: Activity) {
             .build()
         if (record.state != AudioRecord.STATE_INITIALIZED) {
             record.release()
-            return "No se pudo abrir la captura del sonido. Revisá el permiso de micrófono: Android lo pide para esta captura, pero TK Music no graba el micrófono."
+            return "No se pudo abrir la captura del sonido. Revisa el permiso de micrófono: Android lo pide para esta captura, pero TK Music no graba el micrófono."
         }
         recorder = record
         capturing = true
@@ -254,16 +297,48 @@ class FloatingLiveBridge(private val activity: Activity) {
             .build()
         track?.setVolume(volume)
         track?.play()
+        framesWritten = 0
     }
 
     private fun writePlayer(pcm: ByteArray) {
-        track?.write(pcm, 0, pcm.size)
+        val current = track ?: return
+        current.write(pcm, 0, pcm.size)
+        val channels = if (current.channelCount <= 0) 1 else current.channelCount
+        framesWritten += (pcm.size / (2 * channels)).toLong()
+    }
+
+    /// Latencia y posición reales del parlante. Si AudioTrack todavía no
+    /// tiene marca de tiempo, no se inventa un número.
+    private fun playTiming(): Map<String, Any?>? {
+        val current = track ?: return null
+        val stamp = android.media.AudioTimestamp()
+        val confident = current.getTimestamp(stamp)
+        val presented = if (confident) {
+            stamp.framePosition
+        } else {
+            current.playbackHeadPosition.toLong()
+        }
+        if (presented <= 0L && framesWritten <= 0L) return null
+        val rate = current.sampleRate
+        if (rate <= 0) return null
+        val buffered = (framesWritten - presented).coerceAtLeast(0L)
+        val monoNs = System.nanoTime()
+        return mapOf(
+            "outputLatencyMs" to (buffered * 1000 / rate).toInt(),
+            "presentedFrames" to presented,
+            "sampleRate" to rate,
+            "confident" to confident,
+            "stampNs" to if (confident) stamp.nanoTime else monoNs,
+            "monoNs" to monoNs,
+            "wallMs" to System.currentTimeMillis(),
+        )
     }
 
     private fun stopPlayer() {
         try { track?.stop() } catch (_: Exception) {}
         track?.release()
         track = null
+        framesWritten = 0
     }
 
     private fun overlayPermission(): String {
@@ -280,29 +355,64 @@ class FloatingLiveBridge(private val activity: Activity) {
         activity.startActivityForResult(intent, OVERLAY_REQUEST)
     }
 
-    private fun emit(type: String, payload: Map<String, Any?> = emptyMap()) {
+    override fun emit(type: String, payload: Map<String, Any?>) {
         main.post {
-            eventSink?.success(payload + ("type" to type))
+            if (!BubbleOverlayStore.dispatcher.isActive(this, attachToken)) return@post
+            val sink = eventSink
+            if (sink != null) {
+                sink.success(payload + ("type" to type))
+                // Con YouTube delante, Flutter recibe el toque pero la
+                // actividad sigue atrás. Conectar dispositivos la trae.
+                if (type == "connect") BubbleOverlayStore.openApp?.invoke()
+                return@post
+            }
+            // El bridge está activo pero Flutter todavía no escucha.
+            when (type) {
+                "tap", "connect" -> BubbleOverlayStore.openApp?.invoke()
+                "dismiss", "hide" -> BubbleOverlayStore.hideAndDisable?.invoke()
+            }
+        }
+    }
+
+    private fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) return
+        if (activity.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4304)
         }
     }
 
     private fun showOverlay(call: MethodCall) {
         if (overlayPermission() != "granted") return
+        BubbleForegroundService.start(activity)
         val transmitting = call.argument<Boolean>("transmitting") ?: false
         val panelOpen = call.argument<Boolean>("panelOpen") ?: false
         val count = call.argument<Number>("receivingCount")?.toInt() ?: 0
+        val listening = call.argument<Boolean>("listening") ?: false
+        val listenText = call.argument<String>("listenText") ?: ""
+        val notice = if (listenText.isNotEmpty()) {
+            listenText
+        } else {
+            "La burbuja está visible. Toca para abrir la app."
+        }
+        if (notice != lastNotice) {
+            lastNotice = notice
+            BubbleForegroundService.updateText(activity, notice)
+        }
         main.post {
-            ensureBubble(transmitting, count)
+            ensureBubble(transmitting, count, listening)
             if (panelOpen) showPanel(call) else hidePanel()
         }
     }
 
-    private fun ensureBubble(transmitting: Boolean, count: Int) {
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+    private fun ensureBubble(transmitting: Boolean, count: Int, listening: Boolean = false) {
+        val host = activity.applicationContext
+        val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (bubble == null) {
             // Más grande que el círculo: el anillo orbital queda alrededor.
-            val size = (96 * activity.resources.displayMetrics.density).toInt()
-            val view = OrbitalBubbleView(activity)
+            val size = bubbleSizePx(host)
+            val view = OrbitalBubbleView(host)
             val params = WindowManager.LayoutParams(
                 size, size,
                 overlayType(),
@@ -310,70 +420,110 @@ class FloatingLiveBridge(private val activity: Activity) {
                 PixelFormat.TRANSLUCENT,
             )
             params.gravity = Gravity.TOP or Gravity.START
-            params.x = activity.resources.displayMetrics.widthPixels - size - 24
-            params.y = activity.resources.displayMetrics.heightPixels / 3
-            var downX = 0f
-            var downY = 0f
-            var startX = 0
-            var startY = 0
-            var moved = false
-            view.setOnTouchListener { _, event ->
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        downX = event.rawX
-                        downY = event.rawY
-                        startX = params.x
-                        startY = params.y
-                        moved = false
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dx = (event.rawX - downX).toInt()
-                        val dy = (event.rawY - downY).toInt()
-                        if (abs(dx) + abs(dy) > 12) moved = true
-                        params.x = startX + dx
-                        params.y = startY + dy
-                        wm.updateViewLayout(view, params)
-                        if (moved) showCloseTarget()
-                        true
-                    }
-                    MotionEvent.ACTION_UP -> {
-                        hideCloseTarget()
-                        if (!moved) {
-                            emit("tap")
-                        } else if (nearClose(params)) {
-                            emit("dismiss")
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
+            restoreBubblePosition(host, params, size)
             wm.addView(view, params)
             bubble = view
             bubbleParams = params
+        } else {
+            resizeBubble(host, wm)
         }
-        (bubble as? OrbitalBubbleView)?.bind(transmitting, count)
+        // La vista puede haber sobrevivido a la Activity anterior. El toque
+        // se vuelve a enlazar al despachador, sin crear otra burbuja.
+        bubble?.let { bindBubbleTouches(it, wm) }
+        (bubble as? OrbitalBubbleView)?.bind(transmitting, count, listening)
+    }
+
+    private fun bindBubbleTouches(view: View, wm: WindowManager) {
+        var downX = 0f
+        var downY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        view.setOnTouchListener { _, event ->
+            val params = bubbleParams ?: return@setOnTouchListener false
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX
+                    downY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (abs(dx) + abs(dy) > 12) moved = true
+                    params.x = startX + dx
+                    params.y = startY + dy
+                    wm.updateViewLayout(view, params)
+                    if (moved) showCloseTarget()
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    hideCloseTarget()
+                    if (!moved) {
+                        BubbleOverlayStore.dispatcher.dispatch("tap")
+                    } else if (nearClose(params)) {
+                        BubbleOverlayStore.dispatcher.dispatch("dismiss")
+                    } else {
+                        snapAndRemember(view, wm, params)
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
     }
 
     private fun showPanel(call: MethodCall) {
         hidePanel()
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val host = activity.applicationContext
+        val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val transmitting = call.argument<Boolean>("transmitting") ?: false
         val count = call.argument<Number>("receivingCount")?.toInt() ?: 0
         val source = call.argument<String>("sourceLabel") ?: "Sonido del teléfono"
         val status = call.argument<String>("status") ?: ""
+        val canTransmit = call.argument<Boolean>("canTransmit") ?: false
+        val showConnect = call.argument<Boolean>("showConnect") ?: false
+        val transportLabel = call.argument<String>("transportLabel") ?: ""
+        val receivingFrom = call.argument<String>("receivingFrom")
+        val receiveLevel = call.argument<Number>("receiveLevel")?.toInt() ?: 0
         @Suppress("UNCHECKED_CAST")
         val devices = call.argument<List<Map<String, Any?>>>("devices") ?: emptyList()
         val column = LivePanelView(
-            activity,
-            onToggle = { id, enabled -> emit("toggle", mapOf("id" to id, "enabled" to enabled)) },
-            onVolume = { id, volume -> emit("volume", mapOf("id" to id, "volume" to volume)) },
-            onTransmit = { emit("transmit") },
-            onClose = { emit("closePanel") },
+            host,
+            onToggle = { id, enabled ->
+                BubbleOverlayStore.dispatcher.dispatch("toggle", mapOf("id" to id, "enabled" to enabled))
+            },
+            onVolume = { id, volume ->
+                BubbleOverlayStore.dispatcher.dispatch("volume", mapOf("id" to id, "volume" to volume))
+            },
+            onTransmit = { BubbleOverlayStore.dispatcher.dispatch("transmit") },
+            onClose = { BubbleOverlayStore.dispatcher.dispatch("closePanel") },
+            onConnect = { BubbleOverlayStore.dispatcher.dispatch("connect") },
+            onDelay = { id, delay ->
+                BubbleOverlayStore.dispatcher.dispatch("delay", mapOf("id" to id, "delayMs" to delay))
+            },
+            onAutoSync = { enabled ->
+                BubbleOverlayStore.dispatcher.dispatch("autosync", mapOf("enabled" to enabled))
+            },
+            onResync = { BubbleOverlayStore.dispatcher.dispatch("resync") },
+            onChannels = { id, channels ->
+                BubbleOverlayStore.dispatcher.dispatch(
+                    "channels",
+                    mapOf("id" to id, "channels" to channels),
+                )
+            },
         )
-        column.bind(transmitting, count, source, status, devices)
-        val width = (activity.resources.displayMetrics.widthPixels * 0.86f).toInt()
+        val showSync = call.argument<Boolean>("showSync") ?: false
+        val autoSync = call.argument<Boolean>("autoSync") ?: true
+        val listenText = call.argument<String>("listenText")
+        column.bind(
+            transmitting, count, source, status, devices, canTransmit, showConnect,
+            transportLabel, listenText ?: receivingFrom, receiveLevel, showSync, autoSync,
+        )
+        val width = (host.resources.displayMetrics.widthPixels * 0.86f).toInt()
         val params = WindowManager.LayoutParams(
             width,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -388,8 +538,9 @@ class FloatingLiveBridge(private val activity: Activity) {
 
     private fun showCloseTarget() {
         if (closeTarget != null) return
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
-        val view = CloseBubbleTargetView(activity)
+        val host = activity.applicationContext
+        val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val view = CloseBubbleTargetView(host)
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -405,19 +556,19 @@ class FloatingLiveBridge(private val activity: Activity) {
 
     private fun hideCloseTarget() {
         val view = closeTarget ?: return
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val wm = activity.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try { wm.removeView(view) } catch (_: Exception) {}
         closeTarget = null
     }
 
     private fun nearClose(params: WindowManager.LayoutParams): Boolean {
-        val height = activity.resources.displayMetrics.heightPixels
+        val height = activity.applicationContext.resources.displayMetrics.heightPixels
         return params.y > height - 220
     }
 
     private fun hidePanel() {
         val view = panel ?: return
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val wm = activity.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try { wm.removeView(view) } catch (_: Exception) {}
         panel = null
     }
@@ -427,9 +578,82 @@ class FloatingLiveBridge(private val activity: Activity) {
         hideCloseTarget()
         val view = bubble ?: return
         (view as? OrbitalBubbleView)?.release()
-        val wm = activity.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val wm = activity.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try { wm.removeView(view) } catch (_: Exception) {}
         bubble = null
+    }
+
+    private fun bubbleSizePx(context: Context): Int {
+        return (OrbitalBubbleView.SIZE_DP * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun restoreBubblePosition(
+        context: Context,
+        params: WindowManager.LayoutParams,
+        size: Int,
+    ) {
+        val metrics = context.resources.displayMetrics
+        val prefs = context.getSharedPreferences(bubblePrefs, Context.MODE_PRIVATE)
+        val fallbackX = metrics.widthPixels - size - (24 * metrics.density).toInt()
+        val fallbackY = metrics.heightPixels / 3
+        params.x = BubblePlacement.clamp(
+            prefs.getInt(bubbleXKey, fallbackX),
+            size,
+            metrics.widthPixels,
+        )
+        params.y = BubblePlacement.clamp(
+            prefs.getInt(bubbleYKey, fallbackY),
+            size,
+            metrics.heightPixels,
+        )
+    }
+
+    /// Tras girar la pantalla, la burbuja vuelve a entrar en el tamaño nuevo.
+    fun fitBubbleOnScreen() {
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        val host = activity.applicationContext
+        val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val size = bubbleSizePx(host)
+        val metrics = host.resources.displayMetrics
+        params.width = size
+        params.height = size
+        params.x = BubblePlacement.clamp(params.x, size, metrics.widthPixels)
+        params.y = BubblePlacement.clamp(params.y, size, metrics.heightPixels)
+        try {
+            wm.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun resizeBubble(context: Context, wm: WindowManager) {
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        val size = bubbleSizePx(context)
+        if (params.width == size && params.height == size) return
+        params.width = size
+        params.height = size
+        val metrics = context.resources.displayMetrics
+        params.x = BubblePlacement.clamp(params.x, size, metrics.widthPixels)
+        params.y = BubblePlacement.clamp(params.y, size, metrics.heightPixels)
+        wm.updateViewLayout(view, params)
+    }
+
+    private fun snapAndRemember(
+        view: View,
+        wm: WindowManager,
+        params: WindowManager.LayoutParams,
+    ) {
+        val context = view.context
+        val metrics = context.resources.displayMetrics
+        params.x = BubblePlacement.snapX(params.x, params.width, metrics.widthPixels)
+        params.y = BubblePlacement.clamp(params.y, params.height, metrics.heightPixels)
+        wm.updateViewLayout(view, params)
+        context.getSharedPreferences(bubblePrefs, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(bubbleXKey, params.x)
+            .putInt(bubbleYKey, params.y)
+            .apply()
     }
 
     private fun overlayType(): Int {
@@ -441,10 +665,26 @@ class FloatingLiveBridge(private val activity: Activity) {
         }
     }
 
+    /// La actividad se destruye, por ejemplo al quitar la app de recientes.
+    /// Se corta la captura y la sesión, que no se pueden conservar sin
+    /// Flutter, y la burbuja queda en reposo. Un toque reabre TK Music.
+    fun detachFromActivity() {
+        stopCapture()
+        stopPlayer()
+        eventSink = null
+        val wasActive = BubbleOverlayStore.dispatcher.detach(this, attachToken)
+        if (!wasActive) return
+        if (bubble != null) {
+            (bubble as? OrbitalBubbleView)?.bind(false, 0)
+            hidePanel()
+        }
+    }
+
     fun shutdown() {
         stopCapture()
         stopPlayer()
         hideOverlay()
+        BubbleForegroundService.stop(activity.applicationContext)
     }
 }
 

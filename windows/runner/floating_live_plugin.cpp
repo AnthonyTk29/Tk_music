@@ -5,6 +5,8 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 
+#include <windows.h>
+
 #include <memory>
 #include <mutex>
 #include <string>
@@ -48,6 +50,12 @@ class FloatingLivePlugin {
       if (!id.empty()) payload[EncodableValue("id")] = EncodableValue(id);
       if (type == "toggle") payload[EncodableValue("enabled")] = EncodableValue(enabled);
       if (type == "volume") payload[EncodableValue("volume")] = EncodableValue(volume);
+      if (type == "delay") payload[EncodableValue("delayMs")] = EncodableValue(volume);
+      if (type == "autosync") payload[EncodableValue("enabled")] = EncodableValue(enabled);
+      if (type == "channels") {
+        payload[EncodableValue("channels")] =
+            EncodableValue(volume == 1 ? "left" : (volume == 2 ? "right" : "both"));
+      }
       EmitAction(type, payload);
     });
   }
@@ -125,6 +133,37 @@ class FloatingLivePlugin {
     } else if (method == "playStop") {
       player_.Stop();
       result->Success();
+    } else if (method == "playTiming") {
+      const int latency = player_.OutputLatencyMs();
+      const long long played = player_.PlayedFrames();
+      if (latency < 0 && played < 0) {
+        result->Success();
+      } else {
+        EncodableMap timing;
+        if (latency >= 0) timing[EncodableValue("outputLatencyMs")] = EncodableValue(latency);
+        if (played >= 0) {
+          timing[EncodableValue("presentedFrames")] = EncodableValue(played);
+        }
+        timing[EncodableValue("sampleRate")] = EncodableValue(player_.SampleRate());
+        timing[EncodableValue("confident")] = EncodableValue(player_.ClockConfident());
+        const long long freq = player_.QpcFrequency();
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        if (freq > 0) {
+          timing[EncodableValue("stampNs")] =
+              EncodableValue(player_.StampQpc() * 1000000000LL / freq);
+          timing[EncodableValue("monoNs")] =
+              EncodableValue(now.QuadPart * 1000000000LL / freq);
+        }
+        FILETIME file_time{};
+        GetSystemTimeAsFileTime(&file_time);
+        ULARGE_INTEGER ticks{};
+        ticks.LowPart = file_time.dwLowDateTime;
+        ticks.HighPart = file_time.dwHighDateTime;
+        const long long wall_ms = static_cast<long long>(ticks.QuadPart / 10000ULL - 11644473600000ULL);
+        timing[EncodableValue("wallMs")] = EncodableValue(wall_ms);
+        result->Success(EncodableValue(timing));
+      }
     } else if (method == "overlayPermission") {
       result->Success(EncodableValue("granted"));
     } else if (method == "overlayShow") {
@@ -149,6 +188,7 @@ class FloatingLivePlugin {
     snapshot.transmitting = flag("transmitting", false);
     snapshot.panel_open = flag("panelOpen", false);
     snapshot.can_transmit = flag("canTransmit", false);
+    snapshot.show_connect = flag("showConnect", false);
     auto it = map.find(EncodableValue("receivingCount"));
     if (it != map.end()) {
       if (const auto* value = std::get_if<int32_t>(&it->second)) snapshot.receiving_count = *value;
@@ -162,6 +202,24 @@ class FloatingLivePlugin {
     const std::string source = text("sourceLabel");
     if (!source.empty()) snapshot.source_label = source;
     snapshot.status = text("status");
+    snapshot.transport_label = text("transportLabel");
+    snapshot.receiving_from = text("receivingFrom");
+    auto listening = map.find(EncodableValue("listening"));
+    if (listening != map.end()) {
+      if (const auto* value = std::get_if<bool>(&listening->second)) snapshot.listening = *value;
+    }
+    auto show_sync = map.find(EncodableValue("showSync"));
+    if (show_sync != map.end()) {
+      if (const auto* value = std::get_if<bool>(&show_sync->second)) snapshot.show_sync = *value;
+    }
+    auto auto_sync = map.find(EncodableValue("autoSync"));
+    if (auto_sync != map.end()) {
+      if (const auto* value = std::get_if<bool>(&auto_sync->second)) snapshot.auto_sync = *value;
+    }
+    auto level = map.find(EncodableValue("receiveLevel"));
+    if (level != map.end()) {
+      if (const auto* value = std::get_if<int32_t>(&level->second)) snapshot.receive_level = *value;
+    }
     auto devices = map.find(EncodableValue("devices"));
     if (devices != map.end()) {
       if (const auto* list = std::get_if<flutter::EncodableList>(&devices->second)) {
@@ -187,6 +245,24 @@ class FloatingLivePlugin {
           }
           if (const auto* value = field("supportsLive")) {
             if (const auto* flag_value = std::get_if<bool>(value)) device.supports_live = *flag_value;
+          }
+          if (const auto* value = field("switchEnabled")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.switch_enabled = *flag_value;
+          }
+          if (const auto* value = field("receiveLabel")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.receive_label = *text_value;
+          }
+          if (const auto* value = field("delayMs")) {
+            if (const auto* number = std::get_if<int32_t>(value)) device.delay_ms = *number;
+          }
+          if (const auto* value = field("syncLabel")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.sync_label = *text_value;
+          }
+          if (const auto* value = field("channels")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.channels = *text_value;
+          }
+          if (const auto* value = field("showChannels")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.show_channels = *flag_value;
           }
           snapshot.devices.push_back(std::move(device));
         }

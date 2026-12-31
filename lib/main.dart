@@ -14,6 +14,7 @@ import 'package:tk_music/core/errors/error_reporter.dart';
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/core/theme/app_theme.dart';
 import 'package:tk_music/services/audio_handler.dart';
+import 'package:tk_music/desktop/register_desktop_features.dart';
 import 'package:tk_music/services/desktop_audio_handler.dart';
 import 'package:tk_music/presentation/navigation/breadcrumbs.dart';
 import 'package:tk_music/presentation/providers/permission_provider.dart';
@@ -22,9 +23,14 @@ import 'package:tk_music/presentation/providers/song_provider.dart';
 import 'package:tk_music/presentation/pages/music_player_screen.dart';
 import 'package:tk_music/presentation/pages/profile_picker_screen.dart';
 import 'package:tk_music/presentation/pages/request_permission_screen.dart';
+import 'package:tk_music/presentation/navigation/open_broadcast.dart';
 import 'package:tk_music/presentation/pages/splash_screen.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
+import 'package:tk_music/services/broadcast/broadcast_settings.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
+import 'package:tk_music/services/live/floating_bubble_controller.dart';
+import 'package:tk_music/services/live/platform_live_io.dart';
 import 'package:tk_music/services/playback_settings.dart';
 import 'package:tk_music/services/tag_overrides_store.dart';
 import 'package:tk_music/services/track_features_store.dart';
@@ -61,6 +67,7 @@ void main() {
       };
     }
 
+    registerDesktopFeatures();
     await _runMain();
   }, (error, stack) {
     // Última red: cualquier excepción que nadie haya traducido a
@@ -77,6 +84,8 @@ Future<void> _runMain() async {
   await Future.wait([
     PlaybackSettings.instance.load(),
     FloatingModeSettings.instance.load(),
+    BroadcastSettings.instance.load(),
+    ChannelSplitSettings.instance.load(),
     TagOverridesStore.instance.load(),
     TrackFeaturesStore.instance.warmUp(),
   ]);
@@ -134,6 +143,11 @@ Future<void> _runMain() async {
   if (audioHandler != null && hasNativeAudioAnalysis) {
     WaveformLoader.instance.start(audioHandler);
   }
+
+  // La burbuja no espera a una pantalla: si el modo quedó prendido, vuelve
+  // a aparecer al abrir la app.
+  final liveIo = createLiveIo();
+  await FloatingBubbleController(overlay: liveIo.overlay).start();
 
   final permissionProvider = PermissionProvider();
   final songProvider = SongProvider();
@@ -195,14 +209,26 @@ class _AppShellState extends State<_AppShell> {
   bool _checked = false;
   bool _splashDone = false;
 
+  StreamSubscription<void>? _connectSub;
+
   @override
   void initState() {
     super.initState();
+    _connectSub = FloatingBubbleController.instance?.connectRequests.stream.listen((_) {
+      final nav = ErrorReporter.instance.navigatorKey.currentState;
+      if (nav != null) openBroadcastScreen(nav);
+    });
     // Tiempo fijo para que el logo se alcance a ver; la inicialización real
     // (permisos, perfil, biblioteca) ya corre en paralelo desde main().
     Future.delayed(const Duration(milliseconds: 1400), () {
       if (mounted) setState(() => _splashDone = true);
     });
+  }
+
+  @override
+  void dispose() {
+    _connectSub?.cancel();
+    super.dispose();
   }
 
   // dependOnInheritedWidgetOfExactType (usado dentro de AppProviders.permissionOf)
