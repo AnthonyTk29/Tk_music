@@ -52,6 +52,10 @@ class FloatingLivePlugin {
       if (type == "volume") payload[EncodableValue("volume")] = EncodableValue(volume);
       if (type == "delay") payload[EncodableValue("delayMs")] = EncodableValue(volume);
       if (type == "autosync") payload[EncodableValue("enabled")] = EncodableValue(enabled);
+      if (type == "channels") {
+        payload[EncodableValue("channels")] =
+            EncodableValue(volume == 1 ? "left" : (volume == 2 ? "right" : "both"));
+      }
       EmitAction(type, payload);
     });
   }
@@ -253,6 +257,12 @@ class FloatingLivePlugin {
           }
           if (const auto* value = field("syncLabel")) {
             if (const auto* text_value = std::get_if<std::string>(value)) device.sync_label = *text_value;
+          }
+          if (const auto* value = field("channels")) {
+            if (const auto* text_value = std::get_if<std::string>(value)) device.channels = *text_value;
+          }
+          if (const auto* value = field("showChannels")) {
+            if (const auto* flag_value = std::get_if<bool>(value)) device.show_channels = *flag_value;
           }
           snapshot.devices.push_back(std::move(device));
         }

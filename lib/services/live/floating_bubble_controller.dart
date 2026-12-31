@@ -5,6 +5,8 @@ import 'package:flutter/widgets.dart';
 import 'package:tk_music/domain/live/floating_bubble_state.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/live/live_audio_io.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/live/live_stream_session.dart';
 import 'package:tk_music/services/broadcast/broadcast_session.dart';
 
@@ -163,7 +165,11 @@ class FloatingBubbleController extends ChangeNotifier
     final receiving = live?.selection.receivingCount ?? 0;
     final transmitting = live?.transmitting ?? false;
     final receivingNow = live?.listening == true;
-    final listenText = live?.listenLabel ?? '';
+    final baseListen = live?.listenLabel ?? '';
+    final notice = live is LiveStreamSession ? live.channelNotice : null;
+    final listenText = notice == null || baseListen.isEmpty
+        ? baseListen
+        : '$baseListen. $notice';
     final status = listenText.isNotEmpty
         ? listenText
         : (live?.statusMessage ??
@@ -196,6 +202,12 @@ class FloatingBubbleController extends ChangeNotifier
             delayMs: live is LiveStreamSession ? live.delayFor(device.id) : 0,
             syncLabel:
                 live is LiveStreamSession ? live.syncLabelFor(device.id) : '',
+            channels: live is LiveStreamSession
+                ? live.channelsFor(device.id)?.name
+                : null,
+            showChannels: live is LiveStreamSession &&
+                live.transmitting &&
+                ChannelSplitSettings.instance.enabled,
           ),
       ],
       status: status,
@@ -230,6 +242,14 @@ class FloatingBubbleController extends ChangeNotifier
       case 'resync':
         final live = _live;
         if (live is LiveStreamSession) unawaited(live.resyncAll());
+      case 'channels':
+        final id = action.payload['id'] as String?;
+        final raw = action.payload['channels'] as String?;
+        final live = _live;
+        final parsed = AudioChannels.tryParse(raw);
+        if (id != null && parsed != null && live is LiveStreamSession) {
+          unawaited(live.setDeviceChannels(id, parsed));
+        }
       case 'volume':
         final id = action.payload['id'] as String?;
         final volume = (action.payload['volume'] as num?)?.toInt();

@@ -8,7 +8,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tk_music/core/theme/app_theme.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/live/live_audio_format.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/presentation/pages/broadcast_screen.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
 import 'package:tk_music/services/broadcast/broadcast_session.dart';
@@ -234,6 +236,11 @@ void main() {
     });
     await tester.pump(const Duration(milliseconds: 400));
     await tester.runAsync(() => hostLive.refreshDevices());
+    ChannelSplitSettings.instance.enabled = true;
+    await tester.runAsync(() async {
+      await hostLive.setDeviceChannels('guest-1', AudioChannels.left);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    });
     await tester.pumpWidget(app(host));
     await tester.pump();
     expect(
@@ -242,11 +249,16 @@ void main() {
     );
     expect(find.text('Autosincronizar'), findsOneWidget);
     expect(find.text('Volver a sincronizar'), findsOneWidget);
+    expect(find.text('L'), findsWidgets);
+    expect(find.text('R'), findsWidgets);
     await _save(tester, 'transmisor-demora.png');
+    await _save(tester, 'transmisor-canales.png');
 
     await tester.pumpWidget(app(guest));
     await tester.pump();
     expect(find.textContaining('Escuchando la transmisión de'), findsOneWidget);
+    expect(find.textContaining('lado izquierdo (L)'), findsOneWidget);
+    await _save(tester, 'receptor-canales.png');
     expect(find.text('Autosincronizar'), findsNothing);
     expect(find.text('Volver a sincronizar'), findsNothing);
     await _save(tester, 'receptor-escuchando.png');

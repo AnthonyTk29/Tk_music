@@ -87,10 +87,9 @@ class SettingsScreen extends StatelessWidget {
                     secondary: const Icon(Icons.surround_sound_outlined),
                     title: const Text('Canales por dispositivo (L / R)'),
                     subtitle: const Text(
-                        'Cuando este dispositivo es el anfitrión, agrega los '
-                        'botones L y R a cada dispositivo conectado para '
-                        'elegir qué lado de la canción suena en él. Apagado, '
-                        'todos reproducen la canción completa'),
+                        'Cuando este dispositivo transmite o es anfitrión, '
+                        'agrega los botones L y R para elegir qué lado suena '
+                        'en cada equipo. Apagado, todos oyen el sonido completo'),
                     value: ChannelSplitSettings.instance.enabled,
                     onChanged: ChannelSplitSettings.instance.setEnabled,
                   ),

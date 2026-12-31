@@ -509,6 +509,12 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
                 BubbleOverlayStore.dispatcher.dispatch("autosync", mapOf("enabled" to enabled))
             },
             onResync = { BubbleOverlayStore.dispatcher.dispatch("resync") },
+            onChannels = { id, channels ->
+                BubbleOverlayStore.dispatcher.dispatch(
+                    "channels",
+                    mapOf("id" to id, "channels" to channels),
+                )
+            },
         )
         val showSync = call.argument<Boolean>("showSync") ?: false
         val autoSync = call.argument<Boolean>("autoSync") ?: true
@@ -600,6 +606,24 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
             size,
             metrics.heightPixels,
         )
+    }
+
+    /// Tras girar la pantalla, la burbuja vuelve a entrar en el tamaño nuevo.
+    fun fitBubbleOnScreen() {
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        val host = activity.applicationContext
+        val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val size = bubbleSizePx(host)
+        val metrics = host.resources.displayMetrics
+        params.width = size
+        params.height = size
+        params.x = BubblePlacement.clamp(params.x, size, metrics.widthPixels)
+        params.y = BubblePlacement.clamp(params.y, size, metrics.heightPixels)
+        try {
+            wm.updateViewLayout(view, params)
+        } catch (_: Exception) {
+        }
     }
 
     private fun resizeBubble(context: Context, wm: WindowManager) {

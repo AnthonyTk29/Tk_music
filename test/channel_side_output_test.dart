@@ -111,4 +111,11 @@ void main() {
     expect(keepStereoSide(pcm, AudioChannels.left), [1, 2, 1, 2, 5, 6, 5, 6]);
     expect(keepStereoSide(pcm, AudioChannels.right), [3, 4, 3, 4, 7, 8, 7, 8]);
   });
+
+  test('en mono los dos lados son la misma señal', () {
+    final pcm = Uint8List.fromList([1, 2, 3, 4]);
+    expect(keepChannelSide(pcm, AudioChannels.left, 1), same(pcm));
+    expect(keepChannelSide(pcm, AudioChannels.right, 1), same(pcm));
+    expect(keepChannelSide(pcm, AudioChannels.left, 2), [1, 2, 1, 2]);
+  });
 }

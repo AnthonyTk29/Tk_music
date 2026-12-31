@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <gdiplus.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,8 @@ struct DeviceRow {
   std::wstring receive_label;
   int delay_ms = 0;
   std::wstring sync_label;
+  std::string channels;
+  bool show_channels = false;
 };
 
 HWND g_bubble = nullptr;
@@ -123,6 +126,8 @@ void ReadSnapshot(const BubbleSnapshot& snapshot) {
     row.receive_label = Utf8ToWide(device.receive_label);
     row.delay_ms = device.delay_ms;
     row.sync_label = Utf8ToWide(device.sync_label);
+    row.channels = device.channels;
+    row.show_channels = device.show_channels;
     g_devices.push_back(std::move(row));
   }
 }
@@ -275,7 +280,11 @@ int PanelHeight() {
   const int connect = g_devices.empty() ? Scale(72) : 0;
   const int receiving = g_receiving_from.empty() ? 0 : Scale(36);
   const int sync = g_show_sync ? Scale(52) : 0;
-  const int row = g_show_sync ? Scale(104) : Scale(78);
+  const int extra = std::any_of(g_devices.begin(), g_devices.end(),
+                                [](const DeviceRow& device) { return device.show_channels; })
+                        ? Scale(28)
+                        : 0;
+  const int row = (g_show_sync ? Scale(104) : Scale(78)) + extra;
   return Scale(168) + connect + receiving + sync + static_cast<int>(g_devices.size()) * row;
 }
 
@@ -349,7 +358,8 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   }
   for (const auto& device : g_devices) {
     Gdiplus::GraphicsPath row;
-    const float row_h = g_show_sync ? Scale(96) * 1.0f : Scale(70) * 1.0f;
+    const float row_h = (g_show_sync ? Scale(96) : Scale(70)) * 1.0f +
+                        (device.show_channels ? Scale(28) * 1.0f : 0);
     AddRoundRect(row, Scale(12) * 1.0f, y * 1.0f, width - Scale(24) * 1.0f, row_h, Scale(12) * 1.0f);
     Gdiplus::SolidBrush row_bg(Gdiplus::Color(255, 27, 36, 56));
     graphics.FillPath(&row_bg, &row);
@@ -401,7 +411,22 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
                             Gdiplus::PointF(Scale(180) * 1.0f, y + Scale(68) * 1.0f), &muted);
       }
     }
-    y += g_show_sync ? Scale(104) : Scale(78);
+    if (device.show_channels) {
+      const bool supported = !device.channels.empty();
+      const bool left_on = device.channels != "right";
+      const bool right_on = device.channels != "left";
+      const float channel_y = y + (g_show_sync ? Scale(88) : Scale(62)) * 1.0f;
+      auto draw_side = [&](const wchar_t* label, float x, bool on) {
+        Gdiplus::SolidBrush brush(!supported ? Gdiplus::Color(255, 74, 85, 104)
+                                             : (on ? Gdiplus::Color(255, 47, 127, 255)
+                                                   : Gdiplus::Color(255, 49, 64, 92)));
+        graphics.FillRectangle(&brush, x, channel_y, Scale(28) * 1.0f, Scale(20) * 1.0f);
+        graphics.DrawString(label, -1, &small, Gdiplus::PointF(x + Scale(8) * 1.0f, channel_y), &white);
+      };
+      draw_side(L"L", Scale(22) * 1.0f, left_on);
+      draw_side(L"R", Scale(56) * 1.0f, right_on);
+    }
+    y += (g_show_sync ? Scale(104) : Scale(78)) + (device.show_channels ? Scale(28) : 0);
   }
 
   Gdiplus::GraphicsPath button;
@@ -450,14 +475,52 @@ void SyncSpin(HWND hwnd) {
   }
 }
 
+RECT WorkAreaOf(HMONITOR monitor) {
+  MONITORINFO info{};
+  info.cbSize = sizeof(info);
+  if (monitor != nullptr && GetMonitorInfoW(monitor, &info)) return info.rcWork;
+  return RECT{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+}
+
+RECT WorkAreaForWindow(HWND hwnd) {
+  return WorkAreaOf(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
+}
+
+RECT WorkAreaForPoint(int x, int y) {
+  const POINT point{x, y};
+  return WorkAreaOf(MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST));
+}
+
+int ClampInto(int value, int low, int high) {
+  if (high < low) return low;
+  if (value < low) return low;
+  if (value > high) return high;
+  return value;
+}
+
 void PlacePanel() {
   if (!g_bubble || !g_panel) return;
   g_dpi = ReadDpi(g_panel);
   RECT bubble;
   GetWindowRect(g_bubble, &bubble);
+  const RECT work = WorkAreaForWindow(g_bubble);
   const int width = Scale(320);
   const int height = PanelHeight();
-  SetWindowPos(g_panel, HWND_TOPMOST, bubble.left - width - Scale(8), bubble.top, width, height, SWP_SHOWWINDOW);
+  const int gap = Scale(8);
+  const int left_x = bubble.left - width - gap;
+  const int right_x = bubble.right + gap;
+  int x = left_x;
+  if (left_x < work.left) {
+    x = right_x + width <= work.right ? right_x : left_x;
+    if (right_x + width > work.right) {
+      const int room_left = bubble.left - work.left;
+      const int room_right = work.right - bubble.right;
+      x = room_right >= room_left ? right_x : left_x;
+    }
+  }
+  x = ClampInto(x, work.left, work.right - width);
+  const int y = ClampInto(bubble.top, work.top, work.bottom - height);
+  SetWindowPos(g_panel, HWND_TOPMOST, x, y, width, height, SWP_SHOWWINDOW);
   PaintPanelWindow(g_panel);
 }
 
@@ -498,12 +561,26 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
         }
         row_y = Scale(160) + shift;
       }
-      const int row_h = g_show_sync ? Scale(104) : Scale(78);
+      const int row_h = (g_show_sync ? Scale(104) : Scale(78));
       for (const auto& device : g_devices) {
-        if (y >= row_y && y < row_y + row_h) {
-          if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.switch_enabled) {
+        const int this_h = row_h + (device.show_channels ? Scale(28) : 0);
+        if (y >= row_y && y < row_y + this_h) {
+          if (device.show_channels && y >= row_y + row_h - Scale(8)) {
+            if (!device.channels.empty()) {
+              const bool left_on = device.channels != "right";
+              const bool right_on = device.channels != "left";
+              bool next_left = left_on;
+              bool next_right = right_on;
+              if (x < Scale(52)) next_left = !left_on;
+              else if (x < Scale(90)) next_right = !right_on;
+              if (next_left || next_right) {
+                const int side = next_left && next_right ? 0 : (next_left ? 1 : 2);
+                Emit("channels", device.id, device.enabled, side);
+              }
+            }
+          } else if (x >= rect.right - Scale(70) && y < row_y + Scale(40) && device.switch_enabled) {
             Emit("toggle", device.id, !device.enabled, device.volume);
-          } else if (g_show_sync && y >= row_y + Scale(64)) {
+          } else if (g_show_sync && y >= row_y + Scale(64) && y < row_y + row_h) {
             if (x < Scale(50)) Emit("delay", device.id, device.enabled, device.delay_ms - 10);
             else if (x < Scale(110)) Emit("delay", device.id, device.enabled, device.delay_ms + 10);
             else Emit("delay", device.id, device.enabled, 0);
@@ -515,7 +592,7 @@ LRESULT CALLBACK PanelProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam
           }
           return 0;
         }
-        row_y += row_h;
+        row_y += this_h;
       }
       return 0;
     }
@@ -590,28 +667,30 @@ LRESULT CALLBACK BubbleProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
   return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
-int ClampBubble(int value, int size, int screen) {
-  const int max = screen > size ? screen - size : 0;
-  if (value < 0) return 0;
-  if (value > max) return max;
-  return value;
-}
-
 void BubblePosPath(wchar_t* path, size_t count) {
-  GetTempPathW(static_cast<DWORD>(count), path);
-  wcsncat_s(path, count, L"tk_music_bubble_pos.txt", _TRUNCATE);
+  path[0] = L'\0';
+  PWSTR local = nullptr;
+  if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local)) && local != nullptr) {
+    wcsncpy_s(path, count, local, _TRUNCATE);
+    CoTaskMemFree(local);
+    wcsncat_s(path, count, L"\\TK Music", _TRUNCATE);
+    CreateDirectoryW(path, nullptr);
+    wcsncat_s(path, count, L"\\bubble_pos.txt", _TRUNCATE);
+  }
 }
 
 void RestoreBubblePosition(int* x, int* y, int size) {
   wchar_t path[MAX_PATH]{};
   BubblePosPath(path, MAX_PATH);
+  if (path[0] == L'\0') return;
   FILE* file = nullptr;
   if (_wfopen_s(&file, path, L"r") != 0 || file == nullptr) return;
   int saved_x = *x;
   int saved_y = *y;
   if (fwscanf_s(file, L"%d %d", &saved_x, &saved_y) == 2) {
-    *x = ClampBubble(saved_x, size, GetSystemMetrics(SM_CXSCREEN));
-    *y = ClampBubble(saved_y, size, GetSystemMetrics(SM_CYSCREEN));
+    const RECT work = WorkAreaForPoint(saved_x, saved_y);
+    *x = ClampInto(saved_x, work.left, work.right - size);
+    *y = ClampInto(saved_y, work.top, work.bottom - size);
   }
   fclose(file);
 }
@@ -620,16 +699,16 @@ void SnapAndRemember(HWND hwnd) {
   RECT rect{};
   GetWindowRect(hwnd, &rect);
   const int size = rect.right - rect.left;
-  const int screen_w = GetSystemMetrics(SM_CXSCREEN);
-  const int screen_h = GetSystemMetrics(SM_CYSCREEN);
+  const RECT work = WorkAreaForWindow(hwnd);
   const int center = rect.left + size / 2;
-  const int x = center < screen_w / 2 ? 0 : screen_w - size;
-  const int y = ClampBubble(rect.top, size, screen_h);
+  const int middle = work.left + (work.right - work.left) / 2;
+  const int x = center < middle ? work.left : work.right - size;
+  const int y = ClampInto(rect.top, work.top, work.bottom - size);
   SetWindowPos(hwnd, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
   wchar_t path[MAX_PATH]{};
   BubblePosPath(path, MAX_PATH);
   FILE* file = nullptr;
-  if (_wfopen_s(&file, path, L"w") == 0 && file != nullptr) {
+  if (path[0] != L'\0' && _wfopen_s(&file, path, L"w") == 0 && file != nullptr) {
     fwprintf(file, L"%d %d\n", x, y);
     fclose(file);
   }
@@ -641,8 +720,9 @@ void FitBubbleWindow() {
   RECT rect{};
   GetWindowRect(g_bubble, &rect);
   const int size = BubbleSize();
-  const int x = ClampBubble(rect.left, size, GetSystemMetrics(SM_CXSCREEN));
-  const int y = ClampBubble(rect.top, size, GetSystemMetrics(SM_CYSCREEN));
+  const RECT work = WorkAreaForWindow(g_bubble);
+  const int x = ClampInto(rect.left, work.left, work.right - size);
+  const int y = ClampInto(rect.top, work.top, work.bottom - size);
   SetWindowPos(g_bubble, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
 }
 

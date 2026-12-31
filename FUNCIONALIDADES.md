@@ -299,7 +299,7 @@ En Bluetooth también se verifica la **capacidad** del equipo (detecta los que s
 - Se cambia mientras suena, sin perder la sincronía. El invitado ve qué lado le tocó y lo conserva si se reconecta.
 - Una canción grabada en **mono** suena igual en todos: no tiene dos lados.
 - Los invitados necesitan esta versión de TK Music (Android o desktop); en los que no la tienen, los botones salen deshabilitados.
-- El sonido en vivo de la burbuja también respeta el lado por **Wi-Fi**. Por **Bluetooth** viaja en mono, así que ahí no se separa.
+- El mismo ajuste vale para **Transmitir sonido**. Quien transmite elige el lado de cada receptor. El parlante de quien transmite no se cambia: sigue sonando la otra app. Por **Wi-Fi** el vivo es estéreo y se separa. Por **Bluetooth** viaja en mono: los dos lados son la misma señal. Tocar el último lado prendido no lo apaga: siempre queda al menos uno.
 
 **Recuperación**
 - **Resincronizar** (invitado) o **Resincronizar invitados** (anfitrión): vuelve a medir el reloj y se alinea con lo que suena.

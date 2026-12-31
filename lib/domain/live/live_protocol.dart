@@ -22,6 +22,7 @@ class LiveProtocol {
   static const delay = 'live_delay';
   static const resync = 'live_resync';
   static const autosync = 'live_autosync';
+  static const channels = 'live_channels';
 
   static bool isLiveType(Object? type) =>
       type is String && type.startsWith('live_');
@@ -30,6 +31,7 @@ class LiveProtocol {
         'type': caps,
         'v': version,
         'name': name,
+        'channels': true,
       };
 
   static Map<String, dynamic> rosterMessage(
@@ -143,6 +145,11 @@ class LiveProtocol {
   static Map<String, dynamic> autosyncMessage(bool on) => {
         'type': autosync,
         'on': on,
+      };
+
+  static Map<String, dynamic> channelsMessage(String value) => {
+        'type': channels,
+        'value': value,
       };
 
   static Map<String, dynamic> statusMessage({

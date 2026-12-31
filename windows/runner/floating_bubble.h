@@ -18,6 +18,8 @@ struct BubbleDevice {
   std::string receive_label;
   int delay_ms = 0;
   std::string sync_label;
+  std::string channels;
+  bool show_channels = false;
 };
 
 struct BubbleSnapshot {

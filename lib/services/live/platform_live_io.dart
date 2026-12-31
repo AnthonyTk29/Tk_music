@@ -213,6 +213,8 @@ class _ChannelOverlay implements FloatingOverlay {
               'receiveLabel': device.receiveLabel,
               'delayMs': device.delayMs,
               'syncLabel': device.syncLabel,
+              'channels': device.channels,
+              'showChannels': device.showChannels,
             },
         ],
       });

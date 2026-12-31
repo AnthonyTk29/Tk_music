@@ -3,7 +3,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/live/floating_bubble_state.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/domain/live/jitter_buffer.dart';
 import 'package:tk_music/domain/live/live_audio_format.dart';
 import 'package:tk_music/domain/live/live_delay.dart';
@@ -65,6 +67,7 @@ class LiveStreamSession extends BubbleLiveSession {
     link.addListener(_onEngine);
     unawaited(_announce());
     unawaited(_loadAutoSync());
+    ChannelSplitSettings.instance.addListener(_onChannelSplit);
   }
 
   final LiveLink link;
@@ -79,6 +82,9 @@ class LiveStreamSession extends BubbleLiveSession {
   final _deviceDelay = <String, int>{};
   final _deviceOffset = <String, int>{};
   final _devicePlayoutError = <String, int>{};
+  final _channelPeers = <String>{};
+  final _deviceChannels = <String, AudioChannels>{};
+  AudioChannels _localChannels = AudioChannels.both;
   final _arrivedAt = <int, DateTime>{};
   final _playout = PlayoutClock();
   final _drift = DriftStepper();
@@ -175,6 +181,25 @@ class LiveStreamSession extends BubbleLiveSession {
       listenLabel.startsWith('Escuchando la transmisión de');
 
   int? offsetFor(String id) => _deviceOffset[id];
+
+  /// `null` si ese equipo no puede separar los lados.
+  AudioChannels? channelsFor(String id) {
+    if (!_channelPeers.contains(id) &&
+        !(id == 'host' && _channelPeers.contains(link.hostAddress))) {
+      return null;
+    }
+    return _deviceChannels[id] ?? AudioChannels.both;
+  }
+
+  AudioChannels get localChannels => _localChannels;
+
+  String? get channelNotice {
+    if (_localChannels == AudioChannels.both) return null;
+    final side = _localChannels == AudioChannels.left
+        ? 'Suena solo el lado izquierdo (L)'
+        : 'Suena solo el lado derecho (R)';
+    return '$side, elegido por quien transmite';
+  }
 
   int delayFor(String id) {
     final saved = _deviceDelay[id] ?? 0;
@@ -472,6 +497,12 @@ class LiveStreamSession extends BubbleLiveSession {
             _incompatible.remove(from);
             _livePeers.add(from);
             link.liveVersions[from] = version;
+            if (message['channels'] == true) {
+              _channelPeers.add(from);
+              if (transmitting) unawaited(_sendChannels(from));
+            } else {
+              _channelPeers.remove(from);
+            }
           }
           unawaited(_refreshDevices());
           if (link.isHost) {
@@ -559,6 +590,22 @@ class LiveStreamSession extends BubbleLiveSession {
         }
       case LiveProtocol.resync:
         unawaited(_measureClock());
+      case LiveProtocol.channels:
+        final to = message['to'] as String?;
+        if (link.isHost && to != null && to != 'host') {
+          unawaited(link.sendControlToGuest(to, {
+            'type': LiveProtocol.channels,
+            'value': message['value'],
+          }));
+          return;
+        }
+        final parsed = AudioChannels.tryParse(message['value']);
+        if (parsed != null) {
+          // Quien recibe aplica lo que eligió quien transmite, aunque en
+          // este equipo el ajuste esté apagado.
+          _localChannels = parsed;
+          notifyListeners();
+        }
       case LiveProtocol.autosync:
         _autoSyncPlayback = message['on'] != false;
         _manualDelayMs = _clampManual(_manualDelayMs);
@@ -931,6 +978,7 @@ class LiveStreamSession extends BubbleLiveSession {
     link.onLiveFrame = null;
     link.onLiveControl = null;
     link.removeListener(_onEngine);
+    ChannelSplitSettings.instance.removeListener(_onChannelSplit);
     _captureSub?.cancel();
     _playTimer?.cancel();
     _statusTimer?.cancel();
@@ -1116,7 +1164,7 @@ class LiveStreamSession extends BubbleLiveSession {
         await link.sendLiveControlTo(host, {...message, 'to': id});
       }
     }
-    notifyListeners();
+    if (!_disposed) notifyListeners();
   }
 
   Future<void> resetDeviceDelay(String id) => setDeviceDelay(id, 0);
@@ -1164,6 +1212,44 @@ class LiveStreamSession extends BubbleLiveSession {
       final saved = await _delays.read(device.id);
       if (saved != 0) await setDeviceDelay(device.id, saved);
     }
+  }
+
+  void _onChannelSplit() {
+    if (_disposed) return;
+    if (!ChannelSplitSettings.instance.enabled) {
+      _localChannels = AudioChannels.both;
+      for (final id in _deviceChannels.keys.toList()) {
+        unawaited(setDeviceChannels(id, AudioChannels.both));
+      }
+    }
+    notifyListeners();
+  }
+
+  /// Quien transmite elige el lado de un receptor. El parlante de este
+  /// equipo no se toca: sigue sonando la otra app, no el audio capturado.
+  Future<void> setDeviceChannels(String id, AudioChannels value) async {
+    if (!ChannelSplitSettings.instance.enabled && value != AudioChannels.both) {
+      return;
+    }
+    final peer = id == 'host' ? link.hostAddress : id;
+    if (peer == null || !_channelPeers.contains(peer)) return;
+    _deviceChannels[id] = value;
+    await _sendChannels(id);
+    notifyListeners();
+  }
+
+  Future<void> _sendChannels(String id) async {
+    final value = _deviceChannels[id] ??
+        (id == link.hostAddress ? _deviceChannels['host'] : null) ??
+        AudioChannels.both;
+    final message = LiveProtocol.channelsMessage(value.name);
+    if (link.isHost) {
+      await link.sendControlToGuest(id, message);
+      return;
+    }
+    final host = link.hostAddress;
+    if (host == null) return;
+    await link.sendLiveControlTo(host, {...message, 'to': id});
   }
 
   int _clampManual(int delayMs) {
@@ -1235,7 +1321,11 @@ class LiveStreamSession extends BubbleLiveSession {
         audibleAtMs: audible,
       ));
     }
-    unawaited(_sink.write(pcm));
+    // Quien transmite no reproduce esta captura: su parlante sigue con la
+    // otra app. El lado solo se aplica en quien recibe.
+    final side = transmitting ? AudioChannels.both : _localChannels;
+    final formatChannels = format?.channels ?? 2;
+    unawaited(_sink.write(keepChannelSide(pcm, side, formatChannels)));
   }
 
   Future<void> _sampleTiming() async {

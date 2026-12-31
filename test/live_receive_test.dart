@@ -3,7 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tk_music/domain/live/live_audio_format.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/broadcast/broadcast_session.dart';
 import 'package:tk_music/services/live/live_audio_io.dart';
 import 'package:tk_music/services/live/live_stream_session.dart';
@@ -95,8 +97,9 @@ class _Endpoint implements SyncTransport {
 }
 
 class _Capture implements SystemAudioCapture {
-  _Capture({this.silent = false});
+  _Capture({this.silent = false, this.distinctSides = false});
   bool silent;
+  final bool distinctSides;
   final _chunks = StreamController<Uint8List>.broadcast();
   Timer? _timer;
 
@@ -108,9 +111,11 @@ class _Capture implements SystemAudioCapture {
     _timer = Timer.periodic(const Duration(milliseconds: 20), (_) {
       final pcm = Uint8List(LiveAudioFormat.wifi.packetBytes);
       if (!silent) {
-        for (var i = 0; i < pcm.length; i += 2) {
+        for (var i = 0; i < pcm.length; i += 4) {
           pcm[i] = 0x00;
           pcm[i + 1] = 0x30;
+          pcm[i + 2] = distinctSides ? 0x00 : 0x00;
+          pcm[i + 3] = distinctSides ? 0x10 : 0x30;
         }
       }
       if (!_chunks.isClosed) _chunks.add(pcm);
@@ -128,12 +133,13 @@ class _Capture implements SystemAudioCapture {
 class _Sink implements LiveAudioSink {
   int starts = 0;
   int stops = 0;
+  Uint8List? lastWrite;
 
   @override
   Future<void> start(LiveAudioFormat format) async => starts++;
 
   @override
-  Future<void> write(Uint8List pcm) async {}
+  Future<void> write(Uint8List pcm) async => lastWrite = pcm;
 
   @override
   Future<void> setVolume(double volume) async {}
@@ -456,5 +462,45 @@ void main() {
     expect(hostLive.delayFor('guest-1'), -hostLive.manualAdvanceLimitMs);
     await hostLive.setAutoSync(true);
     expect(hostLive.delayFor('guest-1'), -200);
+  });
+
+  test('quien transmite deja solo el lado elegido en el receptor', () async {
+    ChannelSplitSettings.instance.enabled = true;
+    addTearDown(() => ChannelSplitSettings.instance.enabled = false);
+    final net = _Net('Wi-Fi');
+    final host = BroadcastSession(
+        transport: net.endpoint(hosting: true), localName: 'Sala');
+    final guest = BroadcastSession(
+        transport: net.endpoint(hosting: false), localName: 'Patio');
+    addTearDown(() async {
+      await guest.stop();
+      await host.stop();
+    });
+    await host.startHost();
+    await guest.join('guest-1', hostName: 'Sala');
+    await _wait(const Duration(milliseconds: 80));
+    final guestSink = _Sink();
+    final hostLive = _live(host, _Capture(distinctSides: true), _Sink());
+    final guestLive = _live(guest, _Capture(), guestSink);
+    addTearDown(hostLive.dispose);
+    addTearDown(guestLive.dispose);
+    host.attachLive(hostLive);
+    guest.attachLive(guestLive);
+    await _wait(const Duration(milliseconds: 250));
+    await hostLive.refreshDevices();
+    expect(hostLive.channelsFor('guest-1'), AudioChannels.both);
+    await hostLive.startTransmit();
+    await hostLive.setDeviceChannels('guest-1', AudioChannels.left);
+    await _wait(const Duration(milliseconds: 400));
+    expect(guestLive.localChannels, AudioChannels.left);
+    expect(guestLive.channelNotice, contains('lado izquierdo (L)'));
+    final heard = guestSink.lastWrite;
+    expect(heard, isNotNull);
+    expect(heard![1], 0x30);
+    expect(heard[3], 0x30);
+    await hostLive.setDeviceChannels('guest-1', AudioChannels.both);
+    await hostLive.setDeviceChannels('guest-1', AudioChannels.right);
+    await _wait(const Duration(milliseconds: 200));
+    expect(guestLive.channelNotice, contains('lado derecho (R)'));
   });
 }

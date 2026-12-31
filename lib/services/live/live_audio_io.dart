@@ -146,6 +146,8 @@ class OverlayDevice {
     this.receiveLabel = '',
     this.delayMs = 0,
     this.syncLabel = '',
+    this.channels,
+    this.showChannels = false,
   });
 
   final String id;
@@ -158,6 +160,10 @@ class OverlayDevice {
   final String receiveLabel;
   final int delayMs;
   final String syncLabel;
+
+  /// both, left o right. `null` si ese equipo no puede separar los lados.
+  final String? channels;
+  final bool showChannels;
 }
 
 /// Captura que no hace nada: Linux/macOS, tests, o un equipo sin soporte.

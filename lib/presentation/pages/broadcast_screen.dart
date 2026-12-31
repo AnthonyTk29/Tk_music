@@ -9,6 +9,8 @@ import 'package:tk_music/domain/broadcast/broadcast_invite.dart';
 import 'package:tk_music/domain/broadcast/broadcast_join_code.dart';
 import 'package:tk_music/presentation/pages/qr_scan_screen.dart';
 import 'package:tk_music/presentation/widgets/app_header.dart';
+import 'package:tk_music/presentation/widgets/channel_side_buttons.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/presentation/widgets/invite_qr.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
 import 'package:tk_music/services/broadcast/broadcast_invite_loader.dart';
@@ -541,7 +543,11 @@ class _BroadcastScreenState extends State<BroadcastScreen>
 
   Widget _linked(BroadcastSession session) {
     return AnimatedBuilder(
-      animation: Listenable.merge([session, if (session.live != null) session.live!]),
+      animation: Listenable.merge([
+        session,
+        ChannelSplitSettings.instance,
+        if (session.live != null) session.live!,
+      ]),
       builder: (context, _) {
         final live = session.live;
         final devices = live?.selection.devices ?? const [];
@@ -570,6 +576,13 @@ class _BroadcastScreenState extends State<BroadcastScreen>
                 live.listenLabel,
                 key: const ValueKey('receiving-from'),
               ),
+              if (live.channelNotice != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  live.channelNotice!,
+                  key: const ValueKey('channel-notice'),
+                ),
+              ],
               if (live.listening) ...[
                 const SizedBox(height: 6),
                 LinearProgressIndicator(
@@ -600,6 +613,31 @@ class _BroadcastScreenState extends State<BroadcastScreen>
               ),
               for (final device in devices)
                 _DelayControls(live: live, deviceId: device.id, name: device.name),
+              if (ChannelSplitSettings.instance.enabled) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Este dispositivo sigue sonando con la otra app, así que aquí no se elige el lado.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 8),
+                Text('Lado de cada receptor',
+                    style: Theme.of(context).textTheme.titleSmall),
+                for (final device in devices)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(device.name),
+                    subtitle: Text(
+                      live.channelsFor(device.id) == null
+                          ? 'Necesita la última versión de TK Music'
+                          : channelSideLabel(live.channelsFor(device.id)!),
+                    ),
+                    trailing: ChannelSideButtons(
+                      value: live.channelsFor(device.id),
+                      onChanged: (value) =>
+                          unawaited(live.setDeviceChannels(device.id, value)),
+                    ),
+                  ),
+              ],
             ],
             if (session.isHost && session.hostingReady) ...[
               const SizedBox(height: 16),

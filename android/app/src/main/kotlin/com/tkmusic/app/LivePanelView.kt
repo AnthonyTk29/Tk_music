@@ -25,6 +25,7 @@ class LivePanelView(
     private val onDelay: (String, Int) -> Unit = { _, _ -> },
     private val onAutoSync: (Boolean) -> Unit = {},
     private val onResync: () -> Unit = {},
+    private val onChannels: (String, String) -> Unit = { _, _ -> },
 ) : LinearLayout(context) {
 
     init {
@@ -260,6 +261,9 @@ class LivePanelView(
             setPadding(dp(8), 0, 0, 0)
         })
         row.addView(volumeRow)
+        if (device["showChannels"] == true) {
+            row.addView(channelRow(id, device["channels"] as? String))
+        }
         if (showSync) {
             val delay = (device["delayMs"] as? Number)?.toInt() ?: 0
             val sync = device["syncLabel"] as? String ?: ""
@@ -302,6 +306,67 @@ class LivePanelView(
             })
             row.addView(delayRow)
         }
+        return row
+    }
+
+    private fun channelRow(id: String, channels: String?): LinearLayout {
+        val supported = channels != null
+        val current = channels ?: "both"
+        var leftOn = current != "right"
+        var rightOn = current != "left"
+        val row = LinearLayout(context).apply {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        fun paint(button: TextView, on: Boolean) {
+            button.setTextColor(if (!supported) Color.parseColor("#6B7384") else if (on) Color.WHITE else Color.parseColor("#A0AABE"))
+            button.background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor(if (supported && on) "#2F7FFF" else "#31405C"))
+            }
+        }
+        lateinit var left: TextView
+        lateinit var right: TextView
+        fun emit() {
+            val next = when {
+                leftOn && rightOn -> "both"
+                leftOn -> "left"
+                else -> "right"
+            }
+            onChannels(id, next)
+        }
+        left = TextView(context).apply {
+            text = "L"
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setOnClickListener {
+                if (!supported) return@setOnClickListener
+                if (leftOn && !rightOn) return@setOnClickListener
+                leftOn = !leftOn
+                paint(this, leftOn)
+                emit()
+            }
+        }
+        right = TextView(context).apply {
+            text = "R"
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            }
+            setOnClickListener {
+                if (!supported) return@setOnClickListener
+                if (rightOn && !leftOn) return@setOnClickListener
+                rightOn = !rightOn
+                paint(this, rightOn)
+                emit()
+            }
+        }
+        paint(left, leftOn)
+        paint(right, rightOn)
+        row.addView(left)
+        row.addView(right)
         return row
     }
 
