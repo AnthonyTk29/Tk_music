@@ -68,7 +68,8 @@ void main() {
       };
     }
 
-    registerDesktopFeatures();
+    // iOS y Android usan just_audio. media_kit solo está en la PC.
+    if (isDesktopPlatform) registerDesktopFeatures();
     await _runMain();
   }, (error, stack) {
     // Última red: cualquier excepción que nadie haya traducido a

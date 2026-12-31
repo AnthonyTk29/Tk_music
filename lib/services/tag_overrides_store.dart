@@ -171,6 +171,12 @@ class TagOverridesStore extends ChangeNotifier {
     try {
       final file = File(path);
       if (await file.exists()) await file.delete();
+      // iOS cambia la ruta de la carpeta de la app al actualizar: la
+      // imagen puede seguir en la carpeta de ahora, con el mismo nombre.
+      final dir = _coversDir;
+      if (dir == null) return;
+      final moved = File(p.join(dir, p.basename(path)));
+      if (moved.path != file.path && await moved.exists()) await moved.delete();
     } catch (e) {
       debugPrint('No se pudo borrar la carátula $path: $e');
     }

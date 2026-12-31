@@ -4,7 +4,7 @@ import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/presentation/pages/settings_screen.dart';
 import 'package:tk_music/presentation/pages/about_screen.dart';
 import 'package:tk_music/presentation/pages/automix_screen.dart';
-import 'package:tk_music/services/desktop_hooks.dart';
+import 'package:tk_music/services/platform_hooks.dart';
 import 'package:tk_music/presentation/pages/equalizer_screen.dart';
 import 'package:tk_music/presentation/pages/external_storage_screen.dart';
 import 'package:tk_music/presentation/pages/help_screen.dart';
@@ -77,8 +77,7 @@ class AppDrawer extends StatelessWidget {
                       subtitle: Text(isDesktopPlatform
                           ? 'Música de un pendrive o disco externo'
                           : 'Música de un pendrive (USB-OTG)'),
-                      onTap: () =>
-                          _push(context, const ExternalStorageScreen()),
+                      onTap: () => _push(context, const ExternalStorageScreen()),
                     ),
                   // Solo en Android: en la PC los audios de WhatsApp
                   // se pueden sumar copiándolos a la carpeta de música.
@@ -106,7 +105,7 @@ class AppDrawer extends StatelessWidget {
                       subtitle: const Text(
                           'Dos decks, bucles, puntos, sincronía y grabación'),
                       onTap: () {
-                        final open = DesktopHooks.openDj;
+                        final open = PlatformHooks.openDj;
                         Navigator.of(context).pop();
                         if (open != null) open(context);
                       },
@@ -121,33 +120,33 @@ class AppDrawer extends StatelessWidget {
                   ),
                   if (supportsLiveAudio)
                     ListTile(
-                      leading: const Icon(Icons.cell_tower),
-                      title: const Text('Transmitir sonido'),
-                      subtitle: const Text(
-                          'Enlaza dispositivos y transmite lo que suena'),
-                      onTap: () {
-                        final nav = Navigator.of(context);
-                        nav.pop();
-                        openBroadcastScreen(nav);
-                      },
-                    ),
+                    leading: const Icon(Icons.cell_tower),
+                    title: const Text('Transmitir sonido'),
+                    subtitle: const Text(
+                        'Enlaza dispositivos y transmite lo que suena'),
+                    onTap: () {
+                      final nav = Navigator.of(context);
+                      nav.pop();
+                      openBroadcastScreen(nav);
+                    },
+                  ),
                   if (hasEqualizer)
                     ListTile(
-                      leading: const Icon(Icons.equalizer),
-                      title: const Text('Ecualizador'),
-                      subtitle:
-                          const Text('Graves, medios y agudos de lo que suena'),
-                      onTap: () => _push(context, const EqualizerScreen()),
-                    ),
+                    leading: const Icon(Icons.equalizer),
+                    title: const Text('Ecualizador'),
+                    subtitle:
+                        const Text('Graves, medios y agudos de lo que suena'),
+                    onTap: () => _push(context, const EqualizerScreen()),
+                  ),
                   // iOS aísla cada app: no hay archivos ajenos que revisar.
                   if (!isIosPlatform)
                     ListTile(
-                      leading: const Icon(Icons.health_and_safety_outlined),
-                      title: const Text('Revisión de seguridad'),
-                      subtitle: const Text(
-                          'Archivos dañados, programas disfrazados y virus'),
-                      onTap: () => _push(context, const SecurityScreen()),
-                    ),
+                    leading: const Icon(Icons.health_and_safety_outlined),
+                    title: const Text('Revisión de seguridad'),
+                    subtitle: const Text(
+                        'Archivos dañados, programas disfrazados y virus'),
+                    onTap: () => _push(context, const SecurityScreen()),
+                  ),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.settings_outlined),

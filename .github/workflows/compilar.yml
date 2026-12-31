@@ -4,7 +4,8 @@ name: Compilar
 
 on:
   push:
-    branches: ['feature/**']
+    branches: ['feature/**', 'cursor/**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -49,6 +50,8 @@ jobs:
           git clone --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
       - run: flutter build linux --release
 
   windows:

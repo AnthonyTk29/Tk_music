@@ -91,6 +91,14 @@ void main() {
     test('un archivo se carga como canción con su nombre', () {
       final song = _file(r'C:\m\El trovador.mp3').toSong();
       expect(song.title, 'El trovador');
+      expect(
+        MusicFile(
+          path: r'C:\m\El trovador.mp3',
+          size: 1,
+          modified: DateTime(2024),
+        ).name,
+        'El trovador',
+      );
       expect(song.filePath, r'C:\m\El trovador.mp3');
     });
   });

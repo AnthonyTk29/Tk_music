@@ -10,18 +10,18 @@ import 'package:tk_music/domain/repositories/profile_repository.dart';
 import 'package:tk_music/domain/repositories/song_repository.dart';
 import 'package:tk_music/domain/usecases/get_songs.dart';
 import 'package:tk_music/domain/usecases/request_permission.dart';
-import 'package:tk_music/services/desktop_hooks.dart';
+import 'package:tk_music/services/platform_hooks.dart';
 
 final sl = GetIt.instance;
 
 void initServiceLocator(AudioHandler? handler) {
   // Fuera de Android no hay MediaStore: el arranque de desktop y el de iOS
   // registran su propia biblioteca (los discos o la carpeta de la app).
-  final songRepository = DesktopHooks.songRepository;
+  final songRepository = PlatformHooks.songRepository;
   if (songRepository != null) {
     sl.registerLazySingleton<SongRepository>(songRepository);
     sl.registerLazySingleton<AudioImportRepository>(
-        DesktopHooks.audioImportRepository!);
+        PlatformHooks.audioImportRepository!);
   } else {
     sl.registerLazySingleton(SongLocalDatasource.new);
     sl.registerLazySingleton<SongRepository>(

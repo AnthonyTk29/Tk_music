@@ -213,6 +213,39 @@ void main() {
     expect(await look('live'), isEmpty);
   });
 
+  test('si el puerto de preguntas está ocupado, la sala no se esconde en otro',
+      () async {
+    final blocker = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      47930,
+    );
+    addTearDown(blocker.close);
+    final room = WifiSyncService(
+      deviceName: 'Sala',
+      serverPort: 47930,
+      discoveryPort: 47931,
+    );
+    addTearDown(room.disconnect);
+    try {
+      await room.startHosting();
+    } on SocketException catch (error) {
+      expect(error.message, contains('Los iPhone no van a encontrar esta sala'));
+      return;
+    }
+    // Si el sistema dejó reusar el puerto, la sala tiene que seguir
+    // contestando ahí: no en un puerto al azar.
+    final found = await WifiSyncService.discoverHosts(
+      discoveryPort: 47932,
+      askPort: 47930,
+      askTargets: () async => [InternetAddress.loopbackIPv4],
+    ).firstWhere((hosts) => hosts.isNotEmpty).timeout(
+          const Duration(seconds: 3),
+          onTimeout: () => const [],
+        );
+    expect(found, isNotEmpty);
+    expect(found.single.address, '127.0.0.1:47930');
+  });
+
   test('un iPhone avisa a cada vecino de la red, menos a sí mismo', () {
     final all = WifiSyncService.neighborsOf(['192.168.1.20'])
         .map((a) => a.address)

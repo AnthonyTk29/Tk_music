@@ -372,7 +372,7 @@ Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y
 
 | Función | Android | Windows | Linux / macOS | iPhone / iPad |
 |---|:---:|:---:|:---:|:---:|
-| Biblioteca con tags y carátulas | ✅ | ✅ | ✅ (tags y carátula de los MP3; el resto, nombre de archivo) | La carpeta de la app; tags de los MP3 |
+| Biblioteca con tags y carátulas | ✅ | ✅ | ✅ (tags y carátula de los MP3; el resto, nombre de archivo) | La carpeta de la app; tags y carátula embebida solo de los MP3. M4A y FLAC no tienen un lector Dart en la app |
 | Carátulas de internet para las que no traen | ✅ | ✅ | ✅ | ✅ |
 | Reproducción, cola, favoritos, listas | ✅ | ✅ | ✅ | ✅ |
 | Volumen parejo | ✅ | ✅ | — | — |
@@ -398,7 +398,7 @@ Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y
 **Limitaciones conocidas**
 - **iPhone/iPad:** iOS no deja leer la música de otras apps, así que la biblioteca es la carpeta de TK Music: se llena con **Agregar canciones** (en Biblioteca), con la app Archivos o por cable. No reproduce `.ogg`, `.opus` ni `.wma`, ni las canciones protegidas de Apple Music.
 - **iPhone/iPad en Sincronizar:** iOS no recibe los avisos de la red, así que la app le pregunta a cada equipo del Wi-Fi. Para que un iPhone vea la sala en la lista, el anfitrión tiene que tener esta versión; con una anterior se entra con el QR o la IP.
-- **macOS** busca canciones en la carpeta personal y en los discos externos: el sistema pide permiso la primera vez. En **Linux**, la papelera necesita `gio` y el selector de archivos `zenity` o `kdialog`.
+- **macOS** busca canciones en la carpeta personal y en los discos externos: el sistema pide permiso la primera vez. Mandar a la papelera usa la papelera del sistema, así se puede restaurar aunque el archivo esté en otro disco. En **Linux**, la papelera necesita `gio` y el selector de archivos `zenity` o `kdialog`.
 - En Windows, las notas de voz `.ogg`/`.opus` suenan, pero no muestran onda ni espectro ni se analiza su ritmo: Windows no trae decodificador Opus.
 - En Android 13 o superior, los archivos `.lrc` al lado de la canción pueden no ser accesibles (el sistema solo deja leer archivos de audio). Quedan la letra dentro del MP3 y la búsqueda en internet.
 - En Windows, la primera sesión por Wi-Fi puede mostrar un aviso del firewall: hay que permitir el acceso.

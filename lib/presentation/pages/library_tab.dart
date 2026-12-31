@@ -13,7 +13,7 @@ import 'package:tk_music/presentation/widgets/alphabet_index_bar.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
 import 'package:tk_music/presentation/widgets/song_artwork.dart';
 import 'package:tk_music/presentation/widgets/song_tile.dart';
-import 'package:tk_music/services/desktop_hooks.dart';
+import 'package:tk_music/services/platform_hooks.dart';
 
 enum _ViewMode { songs, albums, artists, files }
 
@@ -50,7 +50,7 @@ class _LibraryTabState extends State<LibraryTab> {
     if (provider.loading) {
       // Desktop, primera vez: se está buscando en todos los discos.
       if (isDesktopPlatform) {
-        return DesktopHooks.firstScanProgress?.call() ??
+        return PlatformHooks.firstScanProgress?.call() ??
             const Center(child: CircularProgressIndicator());
       }
       return const Center(child: CircularProgressIndicator());
@@ -76,7 +76,7 @@ class _LibraryTabState extends State<LibraryTab> {
     }
 
     if (provider.songs.isEmpty) {
-      final addSongs = DesktopHooks.addSongs;
+      final addSongs = PlatformHooks.addSongs;
       if (addSongs == null) {
         return const Center(child: Text('No se encontraron canciones'));
       }
@@ -105,7 +105,7 @@ class _LibraryTabState extends State<LibraryTab> {
       );
     }
 
-    final addSongs = DesktopHooks.addSongs;
+    final addSongs = PlatformHooks.addSongs;
     return Column(
       children: [
         if (addSongs != null)
@@ -150,12 +150,12 @@ class _LibraryTabState extends State<LibraryTab> {
             _ViewMode.artists => _ArtistsList(songs: provider.songs),
             _ViewMode.files => Padding(
                 padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
-                child: DesktopHooks.libraryFilesPane?.call(
+                child: PlatformHooks.libraryFilesPane?.call(
                       librarySongs: provider.songs,
                       onPlay: (song, queue) =>
                           playSongList(queue, queue.indexOf(song)),
                       onFilesDeleted: (paths) =>
-                          DesktopHooks.removeLibraryFiles?.call(paths),
+                          PlatformHooks.removeLibraryFiles?.call(paths),
                     ) ??
                     const SizedBox.shrink(),
               ),

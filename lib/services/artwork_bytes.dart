@@ -169,6 +169,6 @@ class ArtworkBytes {
         // Etiqueta ilegible: se prueba con la miniatura del sistema.
       }
     }
-    return DesktopHooks.artwork?.call(path, size);
+    return PlatformHooks.artwork?.call(path, size);
   }
 }
