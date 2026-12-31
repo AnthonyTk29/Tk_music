@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:media_kit/media_kit.dart' as mk;
 
+import 'package:tk_music/domain/entities/audio_channels.dart';
+
+import 'basic_player.dart';
 import 'basic_player_engine.dart';
 
 /// Reproductor de Sincronizar y del Mezclador en la PC. Solo lo registra
@@ -57,6 +60,14 @@ class DesktopBasicPlayer implements BasicPlayerEngine {
   @override
   Future<void> setVolume(double volume) =>
       _player.setVolume((volume * 100).clamp(0, 130).toDouble());
+
+  @override
+  Future<void> setChannels(AudioChannels channels) async {
+    final platform = _player.platform;
+    if (platform is mk.NativePlayer) {
+      await platform.setProperty('af', channelSideFilter(channels));
+    }
+  }
 
   @override
   bool get playing => _player.state.playing;

@@ -1,10 +1,32 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart' as ja;
 
+import 'package:tk_music/core/platform.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/services/basic_player_engine.dart';
 import 'package:tk_music/services/desktop_hooks.dart';
+
+/// Filtro de mpv que deja sonar solo [channels], copiado a los dos parlantes
+/// y al mismo volumen que el original (vacío = la canción tal cual).
+///
+/// La libmpv de la app solo trae el filtro `equalizer`, sin `pan`: con un
+/// ancho enorme su ganancia es pareja en todo el rango audible, así que
+/// -200 dB apagan el lado que sobra. El otro sube 6,02 dB porque pasar a mono
+/// lo deja a la mitad. Medido con la salida real en
+/// test/channel_side_output_test.dart.
+String channelSideFilter(AudioChannels channels) {
+  if (channels == AudioChannels.both) return '';
+  final (keep, mute) =
+      channels == AudioChannels.left ? ('FL', 'FR') : ('FR', 'FL');
+  String gain(String side, String db) =>
+      'equalizer=f=1000:t=q:w=0.001:g=$db:c=$side';
+  return 'format=doublep,format=channels=stereo,'
+      'lavfi=[${gain(mute, '-200')},${gain(keep, '6.0206')}],'
+      'format=channels=mono,format=channels=stereo';
+}
 
 /// Reproductor mínimo para los motores que manejan su propio audio aparte
 /// del reproductor principal ("Sincronizar con otro dispositivo" y el
@@ -61,6 +83,18 @@ class BasicPlayer {
   /// emparejar temas grabados más bajos).
   Future<void> setVolume(double volume) =>
       _desktop?.setVolume(volume) ?? _jaPlayer!.setVolume(volume);
+
+  /// ¿Se puede elegir qué lado de la canción suena en esta plataforma?
+  static bool get supportsChannels => isDesktopPlatform || Platform.isAndroid;
+
+  /// Qué lado de la canción suena. Se puede cambiar mientras suena y se
+  /// conserva al cargar otra.
+  Future<void> setChannels(AudioChannels channels) async {
+    if (!supportsChannels) return;
+    final desktop = _desktop;
+    if (desktop != null) return desktop.setChannels(channels);
+    await _jaPlayer!.tkSetChannelSide(channels.index);
+  }
 
   bool get playing => _desktop?.playing ?? _jaPlayer!.playing;
 

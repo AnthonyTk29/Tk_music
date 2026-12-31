@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/presentation/widgets/app_header.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/live/floating_bubble_controller.dart';
 import 'package:tk_music/services/playback_settings.dart';
@@ -78,6 +79,21 @@ class SettingsScreen extends StatelessWidget {
                       hasNativeAudioAnalysis && settings.crossfadeSeconds > 0
                           ? settings.setBeatMatching
                           : null,
+                ),
+                const _Header('Sincronizar'),
+                ListenableBuilder(
+                  listenable: ChannelSplitSettings.instance,
+                  builder: (context, _) => SwitchListTile(
+                    secondary: const Icon(Icons.surround_sound_outlined),
+                    title: const Text('Canales por dispositivo (L / R)'),
+                    subtitle: const Text(
+                        'Cuando este dispositivo es el anfitrión, agrega los '
+                        'botones L y R a cada dispositivo conectado para '
+                        'elegir qué lado de la canción suena en él. Apagado, '
+                        'todos reproducen la canción completa'),
+                    value: ChannelSplitSettings.instance.enabled,
+                    onChanged: ChannelSplitSettings.instance.setEnabled,
+                  ),
                 ),
                 const _Header('Burbuja flotante'),
                 SwitchListTile(

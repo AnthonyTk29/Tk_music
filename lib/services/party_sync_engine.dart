@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:tk_music/core/errors/app_error_code.dart';
 import 'package:tk_music/core/errors/app_exception.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/entities/song.dart';
 import 'package:tk_music/domain/live/live_protocol.dart';
 import 'package:tk_music/domain/sync/clock_offset.dart';
@@ -21,6 +22,7 @@ import 'sync_transport.dart';
 import 'track_features.dart';
 import 'track_features_store.dart';
 import 'basic_player.dart';
+import 'channel_split_settings.dart';
 import 'sync_stream_server.dart';
 
 enum PartyRole { host, guest }
@@ -163,6 +165,10 @@ class GuestInfo {
   final Set<String> hasTracks = {};
   final Set<String> failedTracks = {};
   String? sendingTrackId;
+
+  /// Qué lado de la canción suena en ese dispositivo. `null` = su versión
+  /// de TK Music (o su plataforma) no sabe separar los lados.
+  AudioChannels? channels;
   double sendingProgress = 0;
   bool _pumping = false;
 }
@@ -213,6 +219,7 @@ class PartySyncEngine extends ChangeNotifier {
   PartySyncEngine({SyncTransport? transport, this.localName = 'Anfitrión'})
       : _bridge = transport ?? BluetoothSyncService() {
     unawaited(_loadLatency());
+    ChannelSplitSettings.instance.addListener(_onChannelSplitChanged);
   }
 
   final SyncTransport _bridge;
@@ -257,6 +264,57 @@ class PartySyncEngine extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_latencyKey, latencyMs);
     } catch (_) {}
+  }
+
+  /// Qué lado de la canción suena en ESTE dispositivo. Lo elige el
+  /// anfitrión para cada uno ("Canales por dispositivo" en Ajustes).
+  AudioChannels channels = AudioChannels.both;
+
+  /// ¿Este dispositivo puede separar los lados?
+  bool get supportsChannels => BasicPlayer.supportsChannels;
+
+  Future<void> _applyChannels(AudioChannels value) async {
+    if (channels == value) return;
+    channels = value;
+    if (!_disposed) notifyListeners();
+    try {
+      await _player.setChannels(value);
+    } catch (e) {
+      debugPrint('No se pudo cambiar el canal: $e');
+    }
+  }
+
+  /// Anfitrión: qué lado suena en este dispositivo.
+  Future<void> setOwnChannels(AudioChannels value) async {
+    if (!isHost || !ChannelSplitSettings.instance.enabled) return;
+    await _applyChannels(value);
+  }
+
+  /// Anfitrión: qué lado suena en el invitado [address].
+  Future<void> setGuestChannels(String address, AudioChannels value) async {
+    if (!isHost || !ChannelSplitSettings.instance.enabled) return;
+    await _sendGuestChannels(_guests[address], value);
+  }
+
+  Future<void> _sendGuestChannels(GuestInfo? guest, AudioChannels value) async {
+    if (guest == null || guest.channels == null || guest.channels == value) {
+      return;
+    }
+    guest.channels = value;
+    notifyListeners();
+    await _sendTo(guest.address, {'type': 'channels', 'value': value.name});
+  }
+
+  /// Anfitrión: si se apagó el ajuste, todos vuelven a la canción completa.
+  void _onChannelSplitChanged() {
+    if (_disposed || !isHost) return;
+    if (!ChannelSplitSettings.instance.enabled) {
+      unawaited(_applyChannels(AudioChannels.both));
+      for (final guest in guests) {
+        unawaited(_sendGuestChannels(guest, AudioChannels.both));
+      }
+    }
+    notifyListeners();
   }
 
   /// Lo que se está escuchando ahora en este dispositivo (la posición del
@@ -593,6 +651,8 @@ class PartySyncEngine extends ChangeNotifier {
               for (final track in queue)
                 if (track.localPath != null) track.id,
             ],
+            // Al reconectarse conserva el lado que tenía.
+            if (supportsChannels) 'channels': channels.name,
           });
           unawaited(_runClockSync());
           // Canciones que este invitado agregó y no terminaron de subir
@@ -714,6 +774,10 @@ class PartySyncEngine extends ChangeNotifier {
         if (guest == null) return;
         guest.hasTracks
             .addAll((payload['have'] as List? ?? const []).cast<String>());
+        guest.channels = AudioChannels.tryParse(payload['channels']);
+        if (!ChannelSplitSettings.instance.enabled) {
+          await _sendGuestChannels(guest, AudioChannels.both);
+        }
         await _welcomeGuest(guest);
       case 'clock_ping':
         // Respuesta dirigida solo a ESE invitado (cada uno tiene su t0).
@@ -810,6 +874,9 @@ class PartySyncEngine extends ChangeNotifier {
               source: payload['source'] as String? ?? 'anfitrión');
           notifyListeners();
         }
+      case 'channels':
+        final value = AudioChannels.tryParse(payload['value']);
+        if (isGuest && value != null) await _applyChannels(value);
       case 'resync':
         await resync();
       case 'stop_session':
@@ -1875,6 +1942,7 @@ class PartySyncEngine extends ChangeNotifier {
     driftMs = null;
     clockRttMs = null;
     await _player.stop();
+    await _applyChannels(AudioChannels.both);
     if (isHost) await _broadcastControl({'type': 'stop_session'});
     await _streamServer.close();
     try {
@@ -1923,6 +1991,7 @@ class PartySyncEngine extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    ChannelSplitSettings.instance.removeListener(_onChannelSplitChanged);
     unawaited(_reactions.close());
     _driftTimer?.cancel();
     _correctionTimer?.cancel();

@@ -103,6 +103,11 @@ dependency_overrides:
   # en vez de la de pub.dev. Ver packages/on_audio_query_forked/README_PATCH.md.
   on_audio_query_forked:
     path: packages/on_audio_query_forked
+  # just_audio 0.10.6 con un agregado para Android: elegir qué lado (L/R) de
+  # la canción suena, para "Canales por dispositivo" de Sincronizar. Ver
+  # packages/just_audio/README_PATCH.md.
+  just_audio:
+    path: packages/just_audio
 
 dev_dependencies:
   flutter_test:

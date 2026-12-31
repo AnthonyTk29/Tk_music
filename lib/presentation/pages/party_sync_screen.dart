@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'package:tk_music/core/di/service_locator.dart';
+import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/domain/entities/playlist.dart';
 import 'package:tk_music/domain/entities/song.dart';
 import 'package:tk_music/presentation/pages/qr_scan_screen.dart';
@@ -13,10 +14,12 @@ import 'package:tk_music/presentation/widgets/app_header.dart';
 import 'package:tk_music/presentation/widgets/app_logo.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
 import 'package:tk_music/presentation/widgets/artwork_backdrop.dart';
+import 'package:tk_music/presentation/widgets/channel_side_buttons.dart';
 import 'package:tk_music/presentation/widgets/lyrics_view.dart';
 import 'package:tk_music/presentation/widgets/song_artwork.dart';
 import 'package:tk_music/presentation/widgets/sync_invite_card.dart';
 import 'package:tk_music/core/platform.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/device_name.dart';
 import 'package:tk_music/services/bluetooth_sync_bridge.dart';
 import 'package:tk_music/domain/broadcast/broadcast_invite.dart';
@@ -1071,6 +1074,25 @@ class _SessionViewState extends State<_SessionView> {
           const SizedBox(height: 12),
           _ReactionBar(engine: engine),
         ],
+        if (engine.isGuest && engine.channels != AudioChannels.both) ...[
+          const SizedBox(height: 12),
+          _ChannelNotice(engine.channels),
+        ],
+        if (engine.isHost && ChannelSplitSettings.instance.enabled) ...[
+          const SizedBox(height: 20),
+          const _SectionTitle('Este dispositivo'),
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.speaker),
+            title: Text(engine.localName),
+            subtitle: Text(channelSideLabel(engine.channels)),
+            trailing: ChannelSideButtons(
+              value: engine.supportsChannels ? engine.channels : null,
+              onChanged: engine.setOwnChannels,
+            ),
+          ),
+        ],
         if (engine.isHost && engine.guests.isNotEmpty) ...[
           const SizedBox(height: 20),
           _SectionTitle('Invitados (${engine.connectedGuestCount})'),
@@ -1547,6 +1569,33 @@ class _ProgressLine extends StatelessWidget {
   }
 }
 
+/// Invitado: el anfitrión le dejó un solo lado de la canción. Sin este
+/// aviso, un tramo en silencio parecería una falla.
+class _ChannelNotice extends StatelessWidget {
+  const _ChannelNotice(this.channels);
+
+  final AudioChannels channels;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(Icons.surround_sound_outlined,
+            size: 18, color: theme.colorScheme.primary),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            '${channelSideLabel(channels)}, elegido por el anfitrión',
+            style: theme.textTheme.bodySmall,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _GuestTile extends StatelessWidget {
   const _GuestTile({required this.engine, required this.guest});
 
@@ -1582,6 +1631,13 @@ class _GuestTile extends StatelessWidget {
       ),
       title: Text(guest.name),
       subtitle: Text(subtitle),
+      trailing: ChannelSplitSettings.instance.enabled
+          ? ChannelSideButtons(
+              value: guest.channels,
+              onChanged: (value) =>
+                  engine.setGuestChannels(guest.address, value),
+            )
+          : null,
     );
   }
 }

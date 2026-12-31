@@ -1,3 +1,5 @@
+import 'package:tk_music/domain/entities/audio_channels.dart';
+
 /// Operaciones del reproductor mínimo, sin atarlo a just_audio ni a media_kit.
 abstract class BasicPlayerEngine {
   Future<void> setFilePath(String path);
@@ -8,6 +10,7 @@ abstract class BasicPlayerEngine {
   Future<void> seek(Duration position);
   Future<void> setSpeed(double speed);
   Future<void> setVolume(double volume);
+  Future<void> setChannels(AudioChannels channels);
   bool get playing;
   bool get buffering;
   Duration get position;
