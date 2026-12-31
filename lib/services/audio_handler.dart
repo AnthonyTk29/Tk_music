@@ -5,6 +5,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:audio_session/audio_session.dart';
+import 'package:tk_music/core/platform.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'active_profile.dart';
@@ -27,8 +28,11 @@ class MyAudioHandler extends BaseAudioHandler
   // just_audio no pasa de 1.0).
   final _loudnessEnhancer = AndroidLoudnessEnhancer();
   late final _player = AudioPlayer(
-      audioPipeline:
-          AudioPipeline(androidAudioEffects: [_equalizer, _loudnessEnhancer]));
+      // En iOS estos efectos no existen, y enganchados igual fallarían al
+      // cambiarlos.
+      audioPipeline: isAndroidPlatform
+          ? AudioPipeline(androidAudioEffects: [_equalizer, _loudnessEnhancer])
+          : null);
   late final _crossfade = CrossfadeCoordinator(_MainPlayerAdapter(this));
   double _enhancerGainDb = 0;
   final _equalizerStore = EqualizerStore();
@@ -38,8 +42,9 @@ class MyAudioHandler extends BaseAudioHandler
   /// Para la pantalla del Ecualizador: bandas de frecuencia y su ganancia,
   /// vía el efecto nativo de Android (no hace falta código nativo propio).
   @override
-  late final EqualizerController equalizer =
-      AndroidEqualizerController(_equalizer);
+  late final EqualizerController equalizer = isAndroidPlatform
+      ? AndroidEqualizerController(_equalizer)
+      : const UnavailableEqualizerController();
 
   // Singleton: la pantalla de Favoritos escucha al mismo objeto, así que
   // marcar "me gusta" desde la notificación se refleja ahí en vivo.
@@ -127,6 +132,7 @@ class MyAudioHandler extends BaseAudioHandler
         // estado que el Automix está reportando.
         if (_externalControlActive) return;
         playbackState.add(_transformEvent(event));
+        _onDurationKnown(event.currentIndex, event.duration);
       }),
     );
     _crossfade.attach();
@@ -134,7 +140,7 @@ class MyAudioHandler extends BaseAudioHandler
       _player.currentIndexStream.listen(_onIndexChanged),
     );
 
-    await _applySavedEqualizer();
+    if (isAndroidPlatform) await _applySavedEqualizer();
   }
 
   /// El efecto nativo arranca "plano" en cada instancia nueva del
@@ -156,6 +162,20 @@ class MyAudioHandler extends BaseAudioHandler
     } catch (_) {
       // Sin ecualizador disponible en este dispositivo: no rompe nada.
     }
+  }
+
+  /// MediaStore ya dice cuánto dura cada canción; en iOS y con los archivos
+  /// de un pendrive se sabe recién al cargarla. Sin esto la barra de
+  /// progreso no dejaba adelantar.
+  void _onDurationKnown(int? index, Duration? duration) {
+    final items = queue.value;
+    if (index == null || index >= items.length) return;
+    if (duration == null || duration <= Duration.zero) return;
+    final item = items[index];
+    if (item.duration != null) return;
+    final updated = item.copyWith(duration: duration);
+    queue.add(List<MediaItem>.from(items)..[index] = updated);
+    if (mediaItem.value?.id == updated.id) mediaItem.add(updated);
   }
 
   void _onIndexChanged(int? index) {
@@ -539,7 +559,7 @@ class MyAudioHandler extends BaseAudioHandler
       final savedPosition = prefs.getInt(_lastSongPositionKey);
       final savedIndex = savedPath == null
           ? -1
-          : items.indexWhere((item) => item.id == savedPath);
+          : items.indexWhere((item) => _sameFile(item.id, savedPath));
       if (savedIndex >= 0) {
         initialIndex = savedIndex;
         resumePositionMs = savedPosition;
@@ -573,6 +593,15 @@ class MyAudioHandler extends BaseAudioHandler
           id.startsWith('https://')
       ? Uri.parse(id)
       : Uri.file(id);
+
+  /// iOS cambia la ruta de la carpeta de la app en cada actualización: lo
+  /// que identifica al archivo es lo que sigue a "Documents".
+  static bool _sameFile(String a, String b) {
+    if (a == b) return true;
+    if (!isIosPlatform) return false;
+    String tail(String path) => path.split('/Documents/').last;
+    return tail(a) == tail(b);
+  }
 
   String get _lastSongPathKey => '${ActiveProfile.instance.key}.lastSongPath';
   String get _lastSongPositionKey =>

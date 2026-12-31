@@ -62,15 +62,27 @@ class HelpScreen extends StatelessWidget {
                 'continuación" (el ícono al lado de "Reproduciendo") '
                 'muestra lo que sigue y se puede reordenar arrastrando.',
           ),
-          const _HelpSection(
-            icon: Icons.usb,
-            title: 'Almacenamiento externo',
-            body: 'Conectá un pendrive (por USB-OTG en el teléfono, o '
-                'cualquier disco externo en la PC) y elegí la carpeta desde '
-                'el menú lateral para reproducir música directo desde ahí, '
-                'sin sumarla a tu biblioteca.',
-          ),
-          if (!isDesktopPlatform)
+          if (isIosPlatform)
+            const _HelpSection(
+              icon: Icons.library_add_outlined,
+              title: 'Tu música en el iPhone',
+              body: 'iOS no deja que una app lea la música de las otras, así '
+                  'que la biblioteca es la carpeta de TK Music. En Biblioteca '
+                  'tocá "Agregar canciones" y elegilas, copialas con la app '
+                  'Archivos a En mi iPhone → TK Music, o pasalas por cable '
+                  'desde la PC. Las que vienen de Apple Music tienen '
+                  'protección y no se pueden usar.',
+            ),
+          if (!isIosPlatform)
+            const _HelpSection(
+              icon: Icons.usb,
+              title: 'Almacenamiento externo',
+              body: 'Conectá un pendrive (por USB-OTG en el teléfono, o '
+                  'cualquier disco externo en la PC) y elegí la carpeta desde '
+                  'el menú lateral para reproducir música directo desde ahí, '
+                  'sin sumarla a tu biblioteca.',
+            ),
+          if (isAndroidPlatform)
             const _HelpSection(
               icon: Icons.chat_outlined,
               title: 'Audios de WhatsApp',
@@ -166,47 +178,50 @@ class HelpScreen extends StatelessWidget {
                 'sonido, en el menú. No hace falta elegir ni reproducir una '
                 'canción.',
           ),
-          const _HelpSection(
-            icon: Icons.cell_tower,
-            title: 'Transmitir sonido',
-            body: 'Enlaza dispositivos por Wi-Fi o por Bluetooth, sin elegir '
-                'canciones. Por Bluetooth primero hay que emparejarlos en los '
-                'ajustes del sistema. El anfitrión muestra un QR propio de '
-                'este módulo: un QR de Sincronizar no sirve acá, y al revés '
-                'tampoco. Cuando ya están enlazados, abre otra app, toca la '
-                'burbuja y pulsa Transmitir. Al detener, el enlace sigue. '
-                'Si Sincronizar tiene una sesión abierta, la app avisa y te '
-                'deja cerrarla antes de abrir este enlace. No usa el '
-                'micrófono. En Android hace falta permitir "Mostrar sobre '
-                'otras apps". Para transmitir hace falta Android 10 o '
-                'superior y aceptar el aviso de captura en cada transmisión.',
-          ),
-          const _HelpSection(
-            icon: Icons.equalizer,
-            title: 'Ecualizador',
-            body: 'Ajustá graves, medios y agudos de lo que está sonando en '
-                'el reproductor principal, con ajustes predefinidos o a mano, mirando el '
-                'espectro en vivo. Se guarda solo y se mantiene activado la '
-                'próxima vez que abras la app.',
-          ),
-          _HelpSection(
-            icon: Icons.health_and_safety_outlined,
-            title: 'Revisión de seguridad',
-            body: 'En el menú, "Revisión de seguridad" revisa tu biblioteca, '
-                'la carpeta de WhatsApp (en el teléfono) o la carpeta o '
-                'pendrive que elijas. Encuentra audios vacíos, dañados o '
-                'incompletos, programas disfrazados de canción (por ejemplo '
-                '"tema.mp3.exe" o un .mp3 que por dentro es un programa), '
-                'scripts sospechosos y el virus de acceso directo que '
-                'esconde tus carpetas en los pendrives. '
-                'Lo hace el motor propio de la app, sin depender de ningún '
-                'antivirus: reconoce virus conocidos por su huella (tocá la '
-                'nube para bajar las firmas nuevas) y mira por dentro '
-                'programas, scripts y apps para ver si hacen cosas de virus. '
-                '${isDesktopPlatform ? 'Lo encontrado se manda a cuarentena (se puede restaurar) o a la Papelera, y las carpetas escondidas se vuelven a mostrar. ' : 'Lo encontrado se puede eliminar; Android puede pedirte que lo confirmes. '}'
-                'Nada se toca sin que lo confirmes, y no reemplaza a un '
-                'antivirus completo.',
-          ),
+          if (supportsLiveAudio)
+            const _HelpSection(
+              icon: Icons.cell_tower,
+              title: 'Transmitir sonido',
+              body: 'Enlaza dispositivos por Wi-Fi o por Bluetooth, sin elegir '
+                  'canciones. Por Bluetooth primero hay que emparejarlos en los '
+                  'ajustes del sistema. El anfitrión muestra un QR propio de '
+                  'este módulo: un QR de Sincronizar no sirve acá, y al revés '
+                  'tampoco. Cuando ya están enlazados, abre otra app, toca la '
+                  'burbuja y pulsa Transmitir. Al detener, el enlace sigue. '
+                  'Si Sincronizar tiene una sesión abierta, la app avisa y te '
+                  'deja cerrarla antes de abrir este enlace. No usa el '
+                  'micrófono. En Android hace falta permitir "Mostrar sobre '
+                  'otras apps". Para transmitir hace falta Android 10 o '
+                  'superior y aceptar el aviso de captura en cada transmisión.',
+            ),
+          if (hasEqualizer)
+            const _HelpSection(
+              icon: Icons.equalizer,
+              title: 'Ecualizador',
+              body: 'Ajustá graves, medios y agudos de lo que está sonando en '
+                  'el reproductor principal, con ajustes predefinidos o a mano, mirando el '
+                  'espectro en vivo. Se guarda solo y se mantiene activado la '
+                  'próxima vez que abras la app.',
+            ),
+          if (!isIosPlatform)
+            _HelpSection(
+              icon: Icons.health_and_safety_outlined,
+              title: 'Revisión de seguridad',
+              body: 'En el menú, "Revisión de seguridad" revisa tu biblioteca, '
+                  'la carpeta de WhatsApp (en el teléfono) o la carpeta o '
+                  'pendrive que elijas. Encuentra audios vacíos, dañados o '
+                  'incompletos, programas disfrazados de canción (por ejemplo '
+                  '"tema.mp3.exe" o un .mp3 que por dentro es un programa), '
+                  'scripts sospechosos y el virus de acceso directo que '
+                  'esconde tus carpetas en los pendrives. '
+                  'Lo hace el motor propio de la app, sin depender de ningún '
+                  'antivirus: reconoce virus conocidos por su huella (tocá la '
+                  'nube para bajar las firmas nuevas) y mira por dentro '
+                  'programas, scripts y apps para ver si hacen cosas de virus. '
+                  '${isDesktopPlatform ? 'Lo encontrado se manda a cuarentena (se puede restaurar) o a la Papelera, y las carpetas escondidas se vuelven a mostrar. ' : 'Lo encontrado se puede eliminar; Android puede pedirte que lo confirmes. '}'
+                  'Nada se toca sin que lo confirmes, y no reemplaza a un '
+                  'antivirus completo.',
+            ),
           const _HelpSection(
             icon: Icons.lyrics_outlined,
             title: 'Letras',

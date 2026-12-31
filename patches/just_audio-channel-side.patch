@@ -1,6 +1,6 @@
 diff -urN a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java
---- a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java	2026-12-30 16:41:12.672147200 -0500
-+++ b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java	2026-12-30 16:41:12.759159600 -0500
+--- a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java	2026-12-31 15:09:57.801168800 -0500
++++ b/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java	2026-12-31 15:09:57.905560300 -0500
 @@ -29,6 +29,9 @@
  import androidx.media3.exoplayer.NoSampleRenderer;
  import androidx.media3.exoplayer.Renderer;
@@ -53,7 +53,7 @@ diff -urN a/android/src/main/java/com/ryanheise/just_audio/AudioPlayer.java b/an
                  return allRenderers;
 diff -urN a/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java b/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java
 --- a/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java	1969-12-31 19:00:00.000000000 -0500
-+++ b/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java	2026-12-30 16:41:12.761144900 -0500
++++ b/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProcessor.java	2026-12-31 15:09:57.911077000 -0500
 @@ -0,0 +1,51 @@
 +package com.ryanheise.just_audio;
 +
@@ -106,9 +106,241 @@ diff -urN a/android/src/main/java/com/ryanheise/just_audio/ChannelSideAudioProce
 +        output.flip();
 +    }
 +}
+diff -urN a/darwin/just_audio/Sources/just_audio/AudioPlayer.m b/darwin/just_audio/Sources/just_audio/AudioPlayer.m
+--- a/darwin/just_audio/Sources/just_audio/AudioPlayer.m	2026-12-31 15:09:57.818691500 -0500
++++ b/darwin/just_audio/Sources/just_audio/AudioPlayer.m	2026-12-31 15:09:57.922582300 -0500
+@@ -7,6 +7,7 @@
+ #import "./include/just_audio/ConcatenatingAudioSource.h"
+ #import "./include/just_audio/LoopingAudioSource.h"
+ #import "./include/just_audio/ClippingAudioSource.h"
++#import "./include/just_audio/TKChannelSide.h"
+ #import <AVFoundation/AVFoundation.h>
+ #import <stdlib.h>
+ #include <TargetConditionals.h>
+@@ -53,6 +54,7 @@
+     NSDictionary<NSString *, NSObject *> *_icyMetadata;
+     NSNumber *_errorCode;
+     NSString *_errorMessage;
++    TKChannelSide *_tkChannelSide;
+ }
+ 
+ - (instancetype)initWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar playerId:(NSString*)idParam loadConfiguration:(NSDictionary *)loadConfiguration useLazyPreparation:(BOOL)useLazyPreparation {
+@@ -70,6 +72,7 @@
+     _dataEventChannel = [[BetterEventChannel alloc]
+         initWithName:[NSMutableString stringWithFormat:@"com.ryanheise.just_audio.data.%@", _playerId]
+            messenger:[registrar messenger]];
++    _tkChannelSide = [[TKChannelSide alloc] init];
+     _index = 0;
+     _processingState = psIdle;
+     _loopMode = lmLoopOff;
+@@ -137,6 +140,13 @@
+         } else if ([@"setVolume" isEqualToString:call.method]) {
+             [self setVolume:(float)[request[@"volume"] doubleValue]];
+             result(@{});
++        } else if ([@"tkSetChannelSide" isEqualToString:call.method]) {
++            _tkChannelSide.side = [request[@"side"] intValue];
++            for (IndexedAudioSource *source in _indexedAudioSources) {
++                [self tkAttachChannelSide:source.playerItem];
++                [self tkAttachChannelSide:source.playerItem2];
++            }
++            result(@{});
+         } else if ([@"setSkipSilence" isEqualToString:call.method]) {
+             /// TODO on iOS side; Seems more involved, so someone with ObjectiveC experience might look at it.
+             result(@{});
+@@ -598,6 +608,14 @@
+     [self updateEndAction];
+ }
+ 
++// Antes de estar lista, la canci√≥n todav√≠a no sabe qu√© pistas tiene: se
++// engancha al avisar que ya se puede reproducir.
++- (void)tkAttachChannelSide:(IndexedPlayerItem *)item {
++    if (item.status == AVPlayerItemStatusReadyToPlay) {
++        [_tkChannelSide attachToItem:item];
++    }
++}
++
+ - (void)updatePosition {
+     _updatePosition = [self getCurrentPosition];
+     _updateTime = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
+@@ -794,6 +812,7 @@
+         [playerItem.audioSource onStatusChanged:status];
+         switch (status) {
+             case AVPlayerItemStatusReadyToPlay: {
++                [self tkAttachChannelSide:playerItem];
+                 if (playerItem != _player.currentItem) return;
+                 // Detect buffering in different ways depending on whether we're playing
+                 if (_playing) {
+diff -urN a/darwin/just_audio/Sources/just_audio/TKChannelSide.m b/darwin/just_audio/Sources/just_audio/TKChannelSide.m
+--- a/darwin/just_audio/Sources/just_audio/TKChannelSide.m	1969-12-31 19:00:00.000000000 -0500
++++ b/darwin/just_audio/Sources/just_audio/TKChannelSide.m	2026-12-31 15:09:57.987802100 -0500
+@@ -0,0 +1,135 @@
++#import "./include/just_audio/TKChannelSide.h"
++#import <AudioToolbox/AudioToolbox.h>
++#import <MediaToolbox/MediaToolbox.h>
++#import <stdatomic.h>
++#import <stdlib.h>
++#import <string.h>
++
++// Lo que comparten los hilos de audio. Se cuentan las referencias porque un
++// tap puede vivir un poco m·s que el reproductor.
++typedef struct {
++    atomic_int side;
++    atomic_int references;
++} TKSharedSide;
++
++// Lo propio de cada canciÛn.
++typedef struct {
++    TKSharedSide *shared;
++    BOOL supported;
++    BOOL interleaved;
++    UInt32 channels;
++} TKTapContext;
++
++static void TKRelease(TKSharedSide *shared) {
++    if (atomic_fetch_sub(&shared->references, 1) == 1) free(shared);
++}
++
++static void TKTapInit(MTAudioProcessingTapRef tap, void *clientInfo, void **tapStorageOut) {
++    TKTapContext *context = calloc(1, sizeof(TKTapContext));
++    context->shared = (TKSharedSide *)clientInfo;
++    *tapStorageOut = context;
++}
++
++static void TKTapFinalize(MTAudioProcessingTapRef tap) {
++    TKTapContext *context = (TKTapContext *)MTAudioProcessingTapGetStorage(tap);
++    TKRelease(context->shared);
++    free(context);
++}
++
++static void TKTapPrepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames, const AudioStreamBasicDescription *format) {
++    TKTapContext *context = (TKTapContext *)MTAudioProcessingTapGetStorage(tap);
++    context->channels = format->mChannelsPerFrame;
++    context->interleaved = (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0;
++    context->supported = format->mFormatID == kAudioFormatLinearPCM
++        && (format->mFormatFlags & kAudioFormatFlagIsFloat) != 0
++        && format->mBitsPerChannel == 32
++        && format->mChannelsPerFrame == 2;
++}
++
++static void TKTapUnprepare(MTAudioProcessingTapRef tap) {
++}
++
++static void TKTapProcess(MTAudioProcessingTapRef tap, CMItemCount frames, MTAudioProcessingTapFlags flags,
++                         AudioBufferList *buffers, CMItemCount *framesOut, MTAudioProcessingTapFlags *flagsOut) {
++    OSStatus status = MTAudioProcessingTapGetSourceAudio(tap, frames, buffers, flagsOut, NULL, framesOut);
++    if (status != noErr) return;
++    TKTapContext *context = (TKTapContext *)MTAudioProcessingTapGetStorage(tap);
++    int side = atomic_load_explicit(&context->shared->side, memory_order_relaxed);
++    if (side == 0 || !context->supported) return;
++    UInt32 keep = side == 1 ? 0 : 1;
++    if (context->interleaved) {
++        if (buffers->mNumberBuffers < 1) return;
++        float *samples = (float *)buffers->mBuffers[0].mData;
++        if (!samples) return;
++        CMItemCount count = MIN((CMItemCount)(buffers->mBuffers[0].mDataByteSize / (2 * sizeof(float))), *framesOut);
++        for (CMItemCount i = 0; i < count; i++) {
++            samples[2 * i + (1 - keep)] = samples[2 * i + keep];
++        }
++    } else {
++        if (buffers->mNumberBuffers < 2) return;
++        AudioBuffer from = buffers->mBuffers[keep];
++        AudioBuffer to = buffers->mBuffers[1 - keep];
++        if (!from.mData || !to.mData) return;
++        memcpy(to.mData, from.mData, MIN(from.mDataByteSize, to.mDataByteSize));
++    }
++}
++
++@implementation TKChannelSide {
++    TKSharedSide *_shared;
++}
++
++- (instancetype)init {
++    self = [super init];
++    if (self) {
++        _shared = calloc(1, sizeof(TKSharedSide));
++        atomic_init(&_shared->side, 0);
++        atomic_init(&_shared->references, 1);
++    }
++    return self;
++}
++
++- (void)dealloc {
++    TKRelease(_shared);
++}
++
++- (int)side {
++    return atomic_load(&_shared->side);
++}
++
++- (void)setSide:(int)side {
++    atomic_store(&_shared->side, side);
++}
++
++- (void)attachToItem:(AVPlayerItem *)item {
++    if (self.side == 0 || !item || item.audioMix) return;
++    AVAssetTrack *track = [item.asset tracksWithMediaType:AVMediaTypeAudio].firstObject;
++    if (!track) return;
++
++    MTAudioProcessingTapCallbacks callbacks;
++    memset(&callbacks, 0, sizeof(callbacks));
++    callbacks.version = kMTAudioProcessingTapCallbacksVersion_0;
++    callbacks.clientInfo = _shared;
++    callbacks.init = TKTapInit;
++    callbacks.finalize = TKTapFinalize;
++    callbacks.prepare = TKTapPrepare;
++    callbacks.unprepare = TKTapUnprepare;
++    callbacks.process = TKTapProcess;
++
++    atomic_fetch_add(&_shared->references, 1);
++    MTAudioProcessingTapRef tap = NULL;
++    OSStatus status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
++                                                 kMTAudioProcessingTapCreationFlag_PostEffects, &tap);
++    if (status != noErr || !tap) {
++        TKRelease(_shared);
++        return;
++    }
++    AVMutableAudioMixInputParameters *parameters =
++        [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
++    parameters.audioTapProcessor = tap;
++    CFRelease(tap);
++    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
++    mix.inputParameters = @[parameters];
++    item.audioMix = mix;
++}
++
++@end
+diff -urN a/darwin/just_audio/Sources/just_audio/include/just_audio/TKChannelSide.h b/darwin/just_audio/Sources/just_audio/include/just_audio/TKChannelSide.h
+--- a/darwin/just_audio/Sources/just_audio/include/just_audio/TKChannelSide.h	1969-12-31 19:00:00.000000000 -0500
++++ b/darwin/just_audio/Sources/just_audio/include/just_audio/TKChannelSide.h	2026-12-31 15:09:57.966138200 -0500
+@@ -0,0 +1,14 @@
++#import <AVFoundation/AVFoundation.h>
++
++/// Agregado de TK Music: quÈ lado de una canciÛn estÈreo suena, copiado a
++/// los dos parlantes (0 = los dos, 1 = izquierdo, 2 = derecho).
++@interface TKChannelSide : NSObject
++
++/// Se puede cambiar mientras suena.
++@property(nonatomic) int side;
++
++/// Engancha el proceso a [item], que ya tiene que estar listo para sonar.
++/// Mientras nunca se elija un lado no toca nada.
++- (void)attachToItem:(AVPlayerItem *)item;
++
++@end
+diff -urN a/darwin/just_audio.podspec b/darwin/just_audio.podspec
+--- a/darwin/just_audio.podspec	2026-12-31 15:09:57.895110200 -0500
++++ b/darwin/just_audio.podspec	2026-12-31 15:09:57.994811700 -0500
+@@ -16,6 +16,7 @@
+   s.public_header_files = 'just_audio/Sources/just_audio/include/**/*.h'
+   s.ios.dependency 'Flutter'
+   s.osx.dependency 'FlutterMacOS'
++  s.frameworks = 'AVFoundation', 'AudioToolbox', 'MediaToolbox'
+   s.ios.deployment_target = '12.0'
+   s.osx.deployment_target = '10.14'
+   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES' }
 diff -urN a/lib/just_audio.dart b/lib/just_audio.dart
---- a/lib/just_audio.dart	2026-12-30 16:41:12.523145300 -0500
-+++ b/lib/just_audio.dart	2026-12-30 16:41:12.579146300 -0500
+--- a/lib/just_audio.dart	2026-12-31 15:09:57.901110200 -0500
++++ b/lib/just_audio.dart	2026-12-31 15:09:58.000349300 -0500
 @@ -1181,6 +1181,23 @@
      await (await _platform).setVolume(SetVolumeRequest(volume: volume));
    }
@@ -119,7 +351,7 @@ diff -urN a/lib/just_audio.dart b/lib/just_audio.dart
 +  int _tkChannelSide = 0;
 +
 +  Future<void> tkSetChannelSide(int side) async {
-+    if (_disposed || !_isAndroid()) return;
++    if (_disposed || (!_isAndroid() && !_isDarwin())) return;
 +    _tkChannelSide = side;
 +    final platform = await _platform;
 +    if (platform is _IdleAudioPlayer) return;
@@ -137,7 +369,7 @@ diff -urN a/lib/just_audio.dart b/lib/just_audio.dart
              if (checkInterruption()) return inactiveResult(platform);
            }
          }
-+        if (_isAndroid() && _tkChannelSide != 0) {
++        if ((_isAndroid() || _isDarwin()) && _tkChannelSide != 0) {
 +          await _tkSendChannelSide(platform);
 +          if (checkInterruption()) return inactiveResult(platform);
 +        }

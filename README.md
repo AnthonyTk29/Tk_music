@@ -57,6 +57,22 @@ R8 y `shrinkResources` siguen apagados: sin reglas keep comprobadas para `audio_
 
 El APK de Android arranca por `lib/main_android.dart` y no incluye el Modo DJ, media_kit ni el escáner de discos de la PC. Windows sigue compilándose con su comando de siempre y conserva esas funciones.
 
+## iOS, macOS y Linux
+
+Cada uno se compila en su propio sistema (iOS y macOS, en una Mac con Xcode y
+CocoaPods):
+
+```sh
+flutter build ios --release --no-codesign   # para instalarla hay que firmarla
+flutter build macos --release
+flutter build linux --release               # clang cmake ninja-build libgtk-3-dev libmpv-dev
+```
+
+`.github/workflows/compilar.yml` hace esas tres y la de Windows en GitHub al subir
+una rama `feature/…`, para comprobarlas sin tener una Mac. Lo propio de iOS se
+registra en `lib/ios/register_ios_features.dart`. La app de macOS va sin
+sandbox (lee la música de toda la Mac), así que no sirve para la App Store.
+
 ## Instalador de Windows
 
 ```powershell

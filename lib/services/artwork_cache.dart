@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:tk_music/core/platform.dart';
 import 'package:on_audio_query_forked/on_audio_query.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -28,12 +29,14 @@ class ArtworkCache {
       final file = File('${dir.path}/artwork_$songId.jpg');
 
       if (!await file.exists()) {
-        final bytes = await _query.queryArtwork(
-          songId,
-          ArtworkType.AUDIO,
-          format: ArtworkFormat.JPEG,
-          size: 512,
-        );
+        final bytes = isAndroidPlatform
+            ? await _query.queryArtwork(
+                songId,
+                ArtworkType.AUDIO,
+                format: ArtworkFormat.JPEG,
+                size: 512,
+              )
+            : await ArtworkBytes.forSong(songId, size: 512);
         // Sin carátula en el teléfono: la de internet (si está activado).
         final image = bytes == null || bytes.isEmpty
             ? await ArtworkBytes.fromInternet(songId)

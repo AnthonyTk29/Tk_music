@@ -4,6 +4,8 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleDisplayName</key>
+	<string>TK Music</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIconFile</key>
@@ -26,6 +28,18 @@
 	<string>$(PRODUCT_COPYRIGHT)</string>
 	<key>NSMainNibFile</key>
 	<string>MainMenu</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Para leer el QR que muestra el anfitrión y entrar a la sala.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Para encontrar los otros dispositivos de tu red y sonar todos a la vez.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Para buscar canciones en tu Escritorio.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Para buscar canciones en tus Documentos.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Para buscar canciones en tus Descargas.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Para buscar canciones en tus discos externos.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

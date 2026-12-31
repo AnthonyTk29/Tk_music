@@ -1187,7 +1187,7 @@ class AudioPlayer {
   int _tkChannelSide = 0;
 
   Future<void> tkSetChannelSide(int side) async {
-    if (_disposed || !_isAndroid()) return;
+    if (_disposed || (!_isAndroid() && !_isDarwin())) return;
     _tkChannelSide = side;
     final platform = await _platform;
     if (platform is _IdleAudioPlayer) return;
@@ -1709,7 +1709,7 @@ class AudioPlayer {
             if (checkInterruption()) return inactiveResult(platform);
           }
         }
-        if (_isAndroid() && _tkChannelSide != 0) {
+        if ((_isAndroid() || _isDarwin()) && _tkChannelSide != 0) {
           await _tkSendChannelSide(platform);
           if (checkInterruption()) return inactiveResult(platform);
         }

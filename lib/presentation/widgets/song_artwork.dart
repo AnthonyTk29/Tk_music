@@ -59,9 +59,9 @@ class SongArtwork extends StatelessWidget {
     }
 
     // En Android las carátulas salen de MediaStore vía on_audio_query, que
-    // no existe en desktop: ahí se lee la carátula embebida en el archivo
+    // no existe en desktop ni en iOS: ahí se lee la carátula embebida en el archivo
     // (ArtworkBytes, cacheada en memoria).
-    if (isDesktopPlatform) {
+    if (!isAndroidPlatform) {
       return FutureBuilder<Uint8List?>(
         // Dos tamaños nada más, para que la misma carátula no se pida una
         // vez por cada tamaño de pantalla.

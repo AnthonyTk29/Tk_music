@@ -138,14 +138,16 @@ class DriveInfo {
 }
 
 /// Todos los discos de la PC (C:\, D:\…), también los que no se pueden
-/// leer. En Linux/macOS, la raíz y la carpeta personal.
+/// leer. En Linux/macOS, ver [unixDrives].
 List<DriveInfo> listDriveInfo() {
   if (!Platform.isWindows) {
-    return [
-      const DriveInfo('/'),
-      if (Platform.environment['HOME'] != null)
-        DriveInfo(Platform.environment['HOME']!),
-    ];
+    final user = Platform.environment['USER'] ?? '';
+    return unixDrives(
+      home: Platform.environment['HOME'],
+      mounts: Platform.isMacOS
+          ? const ['/Volumes']
+          : ['/media/$user', '/run/media/$user', '/mnt'],
+    );
   }
   final drives = <DriveInfo>[];
   for (var c = 'A'.codeUnitAt(0); c <= 'Z'.codeUnitAt(0); c++) {
@@ -160,6 +162,61 @@ List<DriveInfo> listDriveInfo() {
     }
   }
   return drives;
+}
+
+/// Dónde hay música del usuario en Linux/macOS: su carpeta personal y los
+/// discos enchufados (los que el sistema monta en [mounts]). Recorrer desde
+/// la raíz metía al sistema entero y repetía cada canción, porque la carpeta
+/// personal también cuelga de ahí.
+List<DriveInfo> unixDrives({
+  required String? home,
+  required List<String> mounts,
+}) {
+  final drives = [if (home != null) DriveInfo(home)];
+  for (final mount in mounts) {
+    try {
+      final disks = [
+        // Sin seguir enlaces: en macOS el disco del sistema aparece así.
+        for (final entity in Directory(mount).listSync(followLinks: false))
+          if (entity is Directory) entity.path,
+      ]..sort();
+      drives.addAll(disks.map(DriveInfo.new));
+    } on FileSystemException {
+      // No hay nada montado ahí.
+    }
+  }
+  return drives;
+}
+
+/// Manda [paths] a la papelera de Linux/macOS. Devuelve los que se pudieron
+/// mandar.
+Future<Set<String>> moveToUnixTrash(List<String> paths) async {
+  final done = <String>{};
+  for (final path in paths) {
+    try {
+      if (Platform.isMacOS) {
+        await moveInto(p.join(Platform.environment['HOME']!, '.Trash'), path);
+      } else {
+        final result = await Process.run('gio', ['trash', '--', path]);
+        if (result.exitCode != 0) continue;
+      }
+      done.add(path);
+    } catch (_) {
+      // Sin permiso, en otro disco o sin papelera: queda donde estaba.
+    }
+  }
+  return done;
+}
+
+/// Mueve [path] a [folder] sin pisar lo que ya tenga ese nombre.
+Future<void> moveInto(String folder, String path) async {
+  final base = p.basenameWithoutExtension(path);
+  final ext = p.extension(path);
+  var target = p.join(folder, '$base$ext');
+  for (var n = 2; await File(target).exists(); n++) {
+    target = p.join(folder, '$base $n$ext');
+  }
+  await File(path).rename(target);
 }
 
 /// Los discos que se pueden leer.
@@ -186,6 +243,10 @@ List<(String label, String path)> userFolders() {
       ('Música', 'Music'),
       ('Escritorio', 'Desktop'),
       ('Descargas', 'Downloads'),
+      // Linux en español.
+      ('Música', 'Música'),
+      ('Escritorio', 'Escritorio'),
+      ('Descargas', 'Descargas'),
     ])
       if (_exists(p.join(home, name))) (label, p.join(home, name)),
   ];
@@ -221,6 +282,8 @@ const skippedSystemFolders = {
 bool _skipFolder(String name) =>
     name.startsWith('.') ||
     name.startsWith(r'$') ||
+    // Datos de las apps en macOS (~/Library).
+    (Platform.isMacOS && name == 'Library') ||
     skippedSystemFolders.contains(name.toLowerCase());
 
 /// Formatos de audio que reproduce la app (la biblioteca de desktop); el

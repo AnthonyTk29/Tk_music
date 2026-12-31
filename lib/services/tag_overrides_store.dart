@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,8 +60,17 @@ class TagOverridesStore extends ChangeNotifier {
   static const _key = 'tagOverrides.v1';
   Map<int, TagOverride> _overrides = {};
 
+  /// Donde se guardan hoy las carátulas elegidas.
+  String? _coversDir;
+
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
+    try {
+      _coversDir =
+          p.join((await getApplicationSupportDirectory()).path, 'covers');
+    } catch (_) {
+      // Sin carpeta: las carátulas se buscan solo donde se guardaron.
+    }
     _overrides = readJson(
       prefs.getString(_key),
       (decoded) => (decoded as Map<String, dynamic>).map(
@@ -88,7 +98,13 @@ class TagOverridesStore extends ChangeNotifier {
     final path = _overrides[songId]?.coverPath;
     if (path == null) return null;
     final file = File(path);
-    return file.existsSync() ? file : null;
+    if (file.existsSync()) return file;
+    // iOS mueve la carpeta de la app en cada actualización: la imagen sigue
+    // estando, en la carpeta de ahora.
+    final dir = _coversDir;
+    if (dir == null) return null;
+    final moved = File(p.join(dir, p.basename(path)));
+    return moved.existsSync() ? moved : null;
   }
 
   /// Guarda la corrección. Los textos vacíos o iguales al original vuelven

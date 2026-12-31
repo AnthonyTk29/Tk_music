@@ -69,17 +69,20 @@ class AppDrawer extends StatelessWidget {
                     title: const Text('Listas de reproducción'),
                     onTap: () => _push(context, const PlaylistsTab()),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.usb),
-                    title: const Text('Almacenamiento externo'),
-                    subtitle: Text(isDesktopPlatform
-                        ? 'Música de un pendrive o disco externo'
-                        : 'Música de un pendrive (USB-OTG)'),
-                    onTap: () => _push(context, const ExternalStorageScreen()),
-                  ),
-                  // Solo en el teléfono: en la PC los audios de WhatsApp
+                  // iOS no deja leer pendrives ni archivos de otras apps.
+                  if (!isIosPlatform)
+                    ListTile(
+                      leading: const Icon(Icons.usb),
+                      title: const Text('Almacenamiento externo'),
+                      subtitle: Text(isDesktopPlatform
+                          ? 'Música de un pendrive o disco externo'
+                          : 'Música de un pendrive (USB-OTG)'),
+                      onTap: () =>
+                          _push(context, const ExternalStorageScreen()),
+                    ),
+                  // Solo en Android: en la PC los audios de WhatsApp
                   // se pueden sumar copiándolos a la carpeta de música.
-                  if (!isDesktopPlatform)
+                  if (isAndroidPlatform)
                     ListTile(
                       leading: const Icon(Icons.chat_outlined),
                       title: const Text('Audios de WhatsApp'),
@@ -111,35 +114,40 @@ class AppDrawer extends StatelessWidget {
                   ListTile(
                     leading: const Icon(Icons.speaker_group),
                     title: const Text('Sincronizar con otro dispositivo'),
-                    subtitle: const Text(
-                        'Misma música a la vez por Wi-Fi o Bluetooth'),
+                    subtitle: Text(supportsBluetoothSync
+                        ? 'Misma música a la vez por Wi-Fi o Bluetooth'
+                        : 'Misma música a la vez por Wi-Fi'),
                     onTap: () => _push(context, const PartySyncScreen()),
                   ),
-                  ListTile(
-                    leading: const Icon(Icons.cell_tower),
-                    title: const Text('Transmitir sonido'),
-                    subtitle: const Text(
-                        'Enlaza dispositivos y transmite lo que suena'),
-                    onTap: () {
-                      final nav = Navigator.of(context);
-                      nav.pop();
-                      openBroadcastScreen(nav);
-                    },
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.equalizer),
-                    title: const Text('Ecualizador'),
-                    subtitle:
-                        const Text('Graves, medios y agudos de lo que suena'),
-                    onTap: () => _push(context, const EqualizerScreen()),
-                  ),
-                  ListTile(
-                    leading: const Icon(Icons.health_and_safety_outlined),
-                    title: const Text('Revisión de seguridad'),
-                    subtitle: const Text(
-                        'Archivos dañados, programas disfrazados y virus'),
-                    onTap: () => _push(context, const SecurityScreen()),
-                  ),
+                  if (supportsLiveAudio)
+                    ListTile(
+                      leading: const Icon(Icons.cell_tower),
+                      title: const Text('Transmitir sonido'),
+                      subtitle: const Text(
+                          'Enlaza dispositivos y transmite lo que suena'),
+                      onTap: () {
+                        final nav = Navigator.of(context);
+                        nav.pop();
+                        openBroadcastScreen(nav);
+                      },
+                    ),
+                  if (hasEqualizer)
+                    ListTile(
+                      leading: const Icon(Icons.equalizer),
+                      title: const Text('Ecualizador'),
+                      subtitle:
+                          const Text('Graves, medios y agudos de lo que suena'),
+                      onTap: () => _push(context, const EqualizerScreen()),
+                    ),
+                  // iOS aísla cada app: no hay archivos ajenos que revisar.
+                  if (!isIosPlatform)
+                    ListTile(
+                      leading: const Icon(Icons.health_and_safety_outlined),
+                      title: const Text('Revisión de seguridad'),
+                      subtitle: const Text(
+                          'Archivos dañados, programas disfrazados y virus'),
+                      onTap: () => _push(context, const SecurityScreen()),
+                    ),
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.settings_outlined),

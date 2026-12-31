@@ -191,4 +191,34 @@ void main() {
       );
     });
   });
+
+  test('un equipo que no recibe la difusión encuentra la sala preguntando',
+      () async {
+    final room = WifiSyncService(
+        deviceName: 'Sala', serverPort: 47910, discoveryPort: 47911);
+    addTearDown(room.disconnect);
+    await room.startHosting();
+    // Escucha en otro puerto: los avisos por difusión no le llegan.
+    Future<List<WifiHost>> look(String module) => WifiSyncService.discoverHosts(
+          discoveryPort: 47912,
+          module: module,
+          askPort: 47910,
+          askTargets: () async => [InternetAddress.loopbackIPv4],
+        )
+            .firstWhere((hosts) => hosts.isNotEmpty)
+            .timeout(const Duration(seconds: 3), onTimeout: () => const []);
+    final found = await look('sync');
+    expect(found.single.name, 'Sala');
+    expect(found.single.address, '127.0.0.1:47910');
+    expect(await look('live'), isEmpty);
+  });
+
+  test('un iPhone avisa a cada vecino de la red, menos a sí mismo', () {
+    final all = WifiSyncService.neighborsOf(['192.168.1.20'])
+        .map((a) => a.address)
+        .toList();
+    expect(all.length, 253);
+    expect(all, contains('192.168.1.254'));
+    expect(all, isNot(contains('192.168.1.20')));
+  });
 }

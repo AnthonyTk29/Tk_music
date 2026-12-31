@@ -196,9 +196,12 @@ class _DesktopCameraScannerState extends State<_DesktopCameraScanner> {
       });
       await _scanLoop(id);
     } catch (e) {
-      _fail('No se pudo abrir la cámara. Revisá que Windows le permita a las '
-          'apps usarla (Configuración → Privacidad → Cámara), o elegí una '
-          'imagen del QR.');
+      _fail(hasWindowsMediaIntegration
+          ? 'No se pudo abrir la cámara. Revisá que Windows le permita a las '
+              'apps usarla (Configuración → Privacidad → Cámara), o elegí una '
+              'imagen del QR.'
+          : 'En este sistema no se puede usar la cámara. Elegí una imagen del '
+              'QR, o entrá desde la lista de salas.');
     }
   }
 

@@ -85,7 +85,8 @@ class BasicPlayer {
       _desktop?.setVolume(volume) ?? _jaPlayer!.setVolume(volume);
 
   /// ¿Se puede elegir qué lado de la canción suena en esta plataforma?
-  static bool get supportsChannels => isDesktopPlatform || Platform.isAndroid;
+  static bool get supportsChannels =>
+      isDesktopPlatform || Platform.isAndroid || Platform.isIOS;
 
   /// Qué lado de la canción suena. Se puede cambiar mientras suena y se
   /// conserva al cargar otra.

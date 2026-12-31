@@ -5,7 +5,6 @@ import 'package:tk_music/services/app_audio_handler.dart';
 import 'package:tk_music/services/artwork_bytes.dart';
 import 'package:tk_music/services/tag_overrides_store.dart';
 import 'package:tk_music/core/di/service_locator.dart';
-import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/services/desktop_hooks.dart';
 import 'package:tk_music/domain/failures/failures.dart';
 import 'package:tk_music/services/media_item_mapper.dart';
@@ -17,19 +16,15 @@ import 'package:tk_music/services/queue_capable_handler.dart';
 class SongProvider extends ChangeNotifier {
   SongProvider() {
     loadSongs();
-    // Desktop: la biblioteca son todos los discos y se revisa sola en
-    // segundo plano; si aparecen o desaparecen canciones, se actualiza sin
-    // cortar lo que suena.
-    if (isDesktopPlatform) {
-      DesktopHooks.libraryRevision?.addListener(_reloadQuietly);
-    }
+    // Desktop (todos los discos) e iOS (la carpeta de la app): se revisa
+    // sola; si aparecen o desaparecen canciones, se actualiza sin cortar lo
+    // que suena.
+    DesktopHooks.libraryRevision?.addListener(_reloadQuietly);
   }
 
   @override
   void dispose() {
-    if (isDesktopPlatform) {
-      DesktopHooks.libraryRevision?.removeListener(_reloadQuietly);
-    }
+    DesktopHooks.libraryRevision?.removeListener(_reloadQuietly);
     super.dispose();
   }
 

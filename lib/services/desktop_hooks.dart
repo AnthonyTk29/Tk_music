@@ -8,7 +8,8 @@ import 'package:tk_music/domain/repositories/song_repository.dart';
 import 'package:tk_music/services/basic_player_engine.dart';
 import 'package:tk_music/services/security/security_platform.dart';
 
-/// Enganches que solo registra el arranque de escritorio.
+/// Enganches que solo registra el arranque de escritorio (y, los de la
+/// biblioteca, el de iOS: ver `registerIosFeatures`).
 ///
 /// El APK de Android entra por [main_android.dart] y no importa el Modo DJ,
 /// media_kit ni el escáner de discos de la PC. En Windows, [main.dart]
@@ -27,6 +28,10 @@ class DesktopHooks {
   static Listenable? libraryRevision;
 
   static Future<void> Function(List<String> paths)? removeLibraryFiles;
+
+  /// Deja elegir canciones para sumarlas a la biblioteca (iOS). Devuelve
+  /// cuántas se sumaron.
+  static Future<int> Function()? addSongs;
 
   static void Function(BuildContext context)? openDj;
 

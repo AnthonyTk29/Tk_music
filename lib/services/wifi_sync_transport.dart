@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:tk_music/core/platform.dart';
+
 import 'bluetooth_sync_bridge.dart';
 import 'sync_transport.dart';
 
@@ -127,18 +129,44 @@ class WifiSyncService implements SyncTransport {
 
   Future<void> _startBeacon() async {
     await _setMulticastLock(true);
-    final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    // En el mismo número que el puerto TCP: ahí preguntan los iPhone, que
+    // no reciben la difusión (ver [discoverHosts]).
+    RawDatagramSocket socket;
+    try {
+      socket =
+          await RawDatagramSocket.bind(InternetAddress.anyIPv4, serverPort);
+    } on SocketException {
+      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+    }
     socket.broadcastEnabled = true;
     _beaconSocket = socket;
-    final targets = await _broadcastTargets();
-    _beaconTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      final payload = utf8.encode(jsonEncode({
-        'app': 'tk_music',
-        'v': 1,
-        'name': deviceName,
-        'module': module,
-        'port': _server?.port ?? serverPort,
-      }));
+    List<int> announcement() => utf8.encode(jsonEncode({
+          'app': 'tk_music',
+          'v': 1,
+          'name': deviceName,
+          'module': module,
+          'port': _server?.port ?? serverPort,
+        }));
+    socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      final datagram = socket.receive();
+      if (datagram == null) return;
+      try {
+        final data = jsonDecode(utf8.decode(datagram.data));
+        if (data is! Map || data['app'] != 'tk_music') return;
+        if (data['ask'] != module) return;
+        socket.send(announcement(), datagram.address, datagram.port);
+      } catch (_) {
+        // Paquete de otra cosa: se ignora.
+      }
+    }, onError: (Object e) => debugPrint('Aviso de sala: $e'));
+    // Un iPhone como anfitrión tampoco puede difundir: avisa uno por uno.
+    final targets = blocksNetworkBroadcast
+        ? await _everyNeighbor()
+        : await _broadcastTargets();
+    final every = Duration(seconds: blocksNetworkBroadcast ? 2 : 1);
+    _beaconTimer = Timer.periodic(every, (_) {
+      final payload = announcement();
       for (final target in targets) {
         try {
           socket.send(payload, target, discoveryPort);
@@ -162,6 +190,18 @@ class WifiSyncService implements SyncTransport {
     }
     return targets;
   }
+
+  /// Todas las demás direcciones de cada red Wi-Fi (/24) de este equipo.
+  static Future<List<InternetAddress>> _everyNeighbor() async =>
+      neighborsOf((await localWifiAddresses()).take(2));
+
+  @visibleForTesting
+  static List<InternetAddress> neighborsOf(Iterable<String> addresses) => [
+        for (final address in addresses)
+          if (address.split('.') case [final a, final b, final c, final own])
+            for (var n = 1; n < 255; n++)
+              if ('$n' != own) InternetAddress('$a.$b.$c.$n'),
+      ];
 
   /// IPs de este dispositivo en la red local (para mostrarlas y que un
   /// invitado pueda escribirla a mano).
@@ -237,11 +277,18 @@ class WifiSyncService implements SyncTransport {
   // Invitado
   // ---------------------------------------------------------------------
 
-  /// Anfitriones anunciándose en la red, actualizado en vivo.
+  /// Anfitriones anunciándose en la red, actualizado en vivo. Donde no llega
+  /// la difusión (iOS) se le pregunta a cada equipo de la red, en [askPort];
+  /// [askTargets] es para los tests.
   static Stream<List<WifiHost>> discoverHosts({
     int discoveryPort = defaultDiscoveryPort,
     String module = 'sync',
+    int askPort = defaultServerPort,
+    Future<List<InternetAddress>> Function()? askTargets,
   }) {
+    final neighbors =
+        askTargets ?? (blocksNetworkBroadcast ? _everyNeighbor : null);
+    Timer? askTimer;
     late StreamController<List<WifiHost>> controller;
     RawDatagramSocket? socket;
     Timer? pruneTimer;
@@ -286,14 +333,33 @@ class WifiSyncService implements SyncTransport {
           } catch (_) {
             // Paquete de otra cosa en ese puerto: se ignora.
           }
-        });
+        }, onError: (Object e) => debugPrint('Buscar salas: $e'));
+        if (neighbors != null) {
+          final question =
+              utf8.encode(jsonEncode({'app': 'tk_music', 'ask': module}));
+          Future<void> ask() async {
+            for (final target in await neighbors()) {
+              try {
+                socket?.send(question, target, askPort);
+              } catch (_) {
+                // Esa dirección no se puede alcanzar: se sigue.
+              }
+            }
+          }
+
+          unawaited(ask());
+          askTimer = Timer.periodic(
+              const Duration(milliseconds: 1500), (_) => unawaited(ask()));
+        }
         pruneTimer =
             Timer.periodic(const Duration(seconds: 2), (_) => publish());
         publish();
       },
       onCancel: () async {
         pruneTimer?.cancel();
+        askTimer?.cancel();
         socket?.close();
+        socket = null;
         await _setMulticastLock(false);
       },
     );

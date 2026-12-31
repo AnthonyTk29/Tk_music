@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:tk_music/domain/entities/song_id.dart';
+import 'package:tk_music/services/dj/music_files.dart' show moveToUnixTrash;
 import 'package:tk_music/services/loudness_store.dart';
 
 /// Datos técnicos de un archivo de audio (del sistema de propiedades de
@@ -355,6 +356,7 @@ class AudioQualityService {
   /// pudieron mandar.
   Future<Set<String>> recycle(List<String> paths) async {
     if (paths.isEmpty) return {};
+    if (Platform.isMacOS || Platform.isLinux) return moveToUnixTrash(paths);
     try {
       final list =
           await _channel.invokeListMethod<Object?>('recycle', {'paths': paths});

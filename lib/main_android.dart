@@ -23,6 +23,7 @@ import 'package:tk_music/presentation/navigation/open_broadcast.dart';
 import 'package:tk_music/presentation/pages/splash_screen.dart';
 import 'package:tk_music/presentation/widgets/app_providers.dart';
 import 'package:tk_music/services/broadcast/broadcast_settings.dart';
+import 'package:tk_music/services/channel_split_settings.dart';
 import 'package:tk_music/services/floating_mode_settings.dart';
 import 'package:tk_music/services/live/floating_bubble_controller.dart';
 import 'package:tk_music/services/live/platform_live_io.dart';
@@ -79,6 +80,7 @@ Future<void> _runMain() async {
     PlaybackSettings.instance.load(),
     FloatingModeSettings.instance.load(),
     BroadcastSettings.instance.load(),
+    ChannelSplitSettings.instance.load(),
     TagOverridesStore.instance.load(),
     TrackFeaturesStore.instance.warmUp(),
   ]);

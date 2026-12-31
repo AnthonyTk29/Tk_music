@@ -7,6 +7,7 @@
 #import "./include/just_audio/ConcatenatingAudioSource.h"
 #import "./include/just_audio/LoopingAudioSource.h"
 #import "./include/just_audio/ClippingAudioSource.h"
+#import "./include/just_audio/TKChannelSide.h"
 #import <AVFoundation/AVFoundation.h>
 #import <stdlib.h>
 #include <TargetConditionals.h>
@@ -53,6 +54,7 @@
     NSDictionary<NSString *, NSObject *> *_icyMetadata;
     NSNumber *_errorCode;
     NSString *_errorMessage;
+    TKChannelSide *_tkChannelSide;
 }
 
 - (instancetype)initWithRegistrar:(NSObject<FlutterPluginRegistrar> *)registrar playerId:(NSString*)idParam loadConfiguration:(NSDictionary *)loadConfiguration useLazyPreparation:(BOOL)useLazyPreparation {
@@ -70,6 +72,7 @@
     _dataEventChannel = [[BetterEventChannel alloc]
         initWithName:[NSMutableString stringWithFormat:@"com.ryanheise.just_audio.data.%@", _playerId]
            messenger:[registrar messenger]];
+    _tkChannelSide = [[TKChannelSide alloc] init];
     _index = 0;
     _processingState = psIdle;
     _loopMode = lmLoopOff;
@@ -136,6 +139,13 @@
             result(@{});
         } else if ([@"setVolume" isEqualToString:call.method]) {
             [self setVolume:(float)[request[@"volume"] doubleValue]];
+            result(@{});
+        } else if ([@"tkSetChannelSide" isEqualToString:call.method]) {
+            _tkChannelSide.side = [request[@"side"] intValue];
+            for (IndexedAudioSource *source in _indexedAudioSources) {
+                [self tkAttachChannelSide:source.playerItem];
+                [self tkAttachChannelSide:source.playerItem2];
+            }
             result(@{});
         } else if ([@"setSkipSilence" isEqualToString:call.method]) {
             /// TODO on iOS side; Seems more involved, so someone with ObjectiveC experience might look at it.
@@ -598,6 +608,14 @@
     [self updateEndAction];
 }
 
+// Antes de estar lista, la canción todavía no sabe qué pistas tiene: se
+// engancha al avisar que ya se puede reproducir.
+- (void)tkAttachChannelSide:(IndexedPlayerItem *)item {
+    if (item.status == AVPlayerItemStatusReadyToPlay) {
+        [_tkChannelSide attachToItem:item];
+    }
+}
+
 - (void)updatePosition {
     _updatePosition = [self getCurrentPosition];
     _updateTime = (long long)([[NSDate date] timeIntervalSince1970] * 1000.0);
@@ -794,6 +812,7 @@
         [playerItem.audioSource onStatusChanged:status];
         switch (status) {
             case AVPlayerItemStatusReadyToPlay: {
+                [self tkAttachChannelSide:playerItem];
                 if (playerItem != _player.currentItem) return;
                 // Detect buffering in different ways depending on whether we're playing
                 if (_playing) {

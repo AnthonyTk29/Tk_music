@@ -33,6 +33,16 @@ class LibraryTab extends StatefulWidget {
 class _LibraryTabState extends State<LibraryTab> {
   _ViewMode _mode = _ViewMode.songs;
 
+  Future<void> _addSongs(Future<int> Function() pick) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final count = await pick();
+    if (count == 0) return;
+    messenger.showSnackBar(SnackBar(
+        content: Text(count == 1
+            ? 'Se agregó 1 canción'
+            : 'Se agregaron $count canciones')));
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = AppProviders.songOf(context);
@@ -66,11 +76,50 @@ class _LibraryTabState extends State<LibraryTab> {
     }
 
     if (provider.songs.isEmpty) {
-      return const Center(child: Text('No se encontraron canciones'));
+      final addSongs = DesktopHooks.addSongs;
+      if (addSongs == null) {
+        return const Center(child: Text('No se encontraron canciones'));
+      }
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(Icons.library_music_outlined, size: 48),
+              const SizedBox(height: 12),
+              const Text(
+                'Todavía no hay canciones. Agregalas desde acá o copialas a la '
+                'carpeta TK Music con la app Archivos.',
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: () => _addSongs(addSongs),
+                icon: const Icon(Icons.add),
+                label: const Text('Agregar canciones'),
+              ),
+            ],
+          ),
+        ),
+      );
     }
 
+    final addSongs = DesktopHooks.addSongs;
     return Column(
       children: [
+        if (addSongs != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton.icon(
+                onPressed: () => _addSongs(addSongs),
+                icon: const Icon(Icons.add),
+                label: const Text('Agregar canciones'),
+              ),
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: SegmentedButton<_ViewMode>(

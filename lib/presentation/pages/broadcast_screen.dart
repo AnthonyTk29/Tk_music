@@ -715,6 +715,7 @@ class _WifiJoin extends StatefulWidget {
 class _WifiJoinState extends State<_WifiJoin> {
   late final Stream<List<WifiHost>> _hosts = WifiSyncService.discoverHosts(
     discoveryPort: WifiSyncService.liveDiscoveryPort,
+    askPort: WifiSyncService.liveServerPort,
     module: 'live',
   );
 

@@ -38,6 +38,24 @@ abstract class EqualizerController {
   Future<void> setBandGain(int index, double gain);
 }
 
+/// iOS: el reproductor no trae ecualizador (la pantalla no se ofrece).
+class UnavailableEqualizerController implements EqualizerController {
+  const UnavailableEqualizerController();
+
+  @override
+  bool get enabled => false;
+
+  @override
+  Future<void> setEnabled(bool enabled) async {}
+
+  @override
+  Future<EqualizerParameters> get parameters =>
+      Future.error(UnsupportedError('Sin ecualizador en este dispositivo'));
+
+  @override
+  Future<void> setBandGain(int index, double gain) async {}
+}
+
 /// Android: el efecto Equalizer nativo que trae just_audio.
 class AndroidEqualizerController implements EqualizerController {
   AndroidEqualizerController(this._equalizer);

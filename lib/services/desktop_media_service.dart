@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'package:tk_music/core/platform.dart';
+import 'package:tk_music/services/id3.dart';
 
 /// Tags de un archivo de audio leídos del sistema (en Android esto lo da
 /// MediaStore).
@@ -37,8 +38,9 @@ class DesktopTags {
 }
 
 /// Metadatos de la biblioteca de desktop — ver
-/// windows/runner/desktop_media_plugin.cpp. Solo Windows por ahora; en
-/// Linux/macOS devuelve vacío y la biblioteca usa el nombre de archivo.
+/// windows/runner/desktop_media_plugin.cpp. En Linux, macOS e iOS se leen las
+/// etiquetas de los MP3 acá mismo ([Id3Tag]); el resto de los formatos usa
+/// el nombre de archivo.
 class DesktopMediaService {
   DesktopMediaService._();
   static final instance = DesktopMediaService._();
@@ -54,9 +56,7 @@ class DesktopMediaService {
   /// toda la biblioteca en cada arranque tardaba varios segundos.
   Future<List<DesktopTags?>> tagsFor(
       List<(String path, DateTime modified)> files) async {
-    if (!hasWindowsMediaIntegration || files.isEmpty) {
-      return List.filled(files.length, null);
-    }
+    if (files.isEmpty) return const [];
     final cache = await _loadCache();
     final result = List<DesktopTags?>.filled(files.length, null);
     final missing = <int>[];
@@ -74,13 +74,12 @@ class DesktopMediaService {
       final batch =
           missing.sublist(start, (start + _batchSize).clamp(0, missing.length));
       List<Object?>? raw;
+      final paths = [for (final i in batch) files[i].$1];
       try {
-        raw = await _channel.invokeListMethod<Object?>(
-          'readTags',
-          {
-            'paths': [for (final i in batch) files[i].$1]
-          },
-        );
+        raw = hasWindowsMediaIntegration
+            ? await _channel
+                .invokeListMethod<Object?>('readTags', {'paths': paths})
+            : [for (final path in paths) await readMp3Tags(path)];
       } catch (e) {
         debugPrint('No se pudieron leer los tags: $e');
       }
@@ -100,6 +99,24 @@ class DesktopMediaService {
     }
     await _saveCache();
     return result;
+  }
+
+  /// Título, artista, álbum y género de un MP3 (vacío si no tiene etiqueta,
+  /// no se puede leer o es de otro formato).
+  @visibleForTesting
+  static Future<Map<String, Object?>> readMp3Tags(String path) async {
+    if (!path.toLowerCase().endsWith('.mp3')) return const {};
+    try {
+      final tag = await Id3Tag.readFile(path);
+      return {
+        'title': tag?.text('TIT2'),
+        'artist': tag?.text('TPE1'),
+        'album': tag?.text('TALB'),
+        'genre': tag?.text('TCON'),
+      };
+    } catch (_) {
+      return const {};
+    }
   }
 
   /// Carátula embebida en [path] como JPEG, o `null` si no tiene.

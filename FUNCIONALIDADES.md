@@ -1,6 +1,6 @@
 # TK Music — Funcionalidades
 
-Reproductor de música para **Android** y **Windows** (con soporte parcial para Linux y macOS). El APK de release se genera con `flutter build apk --release` y queda en `build/app/outputs/flutter-apk/app-release.apk`, con `armeabi-v7a` y `arm64-v8a`. Para un APK de una sola ABI: `flutter build apk --release --target-platform android-arm` o `--target-platform android-arm64`. El APK de Android no incluye el Modo DJ ni el reproductor de la PC. Reproduce la música del dispositivo y también **música en línea** gratis y legal. Permite escuchar lo mismo a la vez en varios dispositivos por **Wi-Fi o Bluetooth**, con letras sincronizadas, karaoke, reacciones y mezcla automática estilo DJ.
+Reproductor de música para **Android** y **Windows** (con soporte parcial para Linux, macOS e iPhone/iPad). El APK de release se genera con `flutter build apk --release` y queda en `build/app/outputs/flutter-apk/app-release.apk`, con `armeabi-v7a` y `arm64-v8a`. Para un APK de una sola ABI: `flutter build apk --release --target-platform android-arm` o `--target-platform android-arm64`. El APK de Android no incluye el Modo DJ ni el reproductor de la PC. Reproduce la música del dispositivo y también **música en línea** gratis y legal. Permite escuchar lo mismo a la vez en varios dispositivos por **Wi-Fi o Bluetooth**, con letras sincronizadas, karaoke, reacciones y mezcla automática estilo DJ.
 
 ---
 
@@ -370,32 +370,35 @@ Menú → **Revisión de seguridad** (Android y Windows). Revisa lo que elijas y
 
 ## 16. Diferencias por plataforma
 
-| Función | Android | Windows | Linux / macOS |
-|---|:---:|:---:|:---:|
-| Biblioteca con tags y carátulas | ✅ | ✅ | Solo nombre de archivo |
-| Carátulas de internet para las que no traen | ✅ | ✅ | ✅ |
-| Reproducción, cola, favoritos, listas | ✅ | ✅ | ✅ |
-| Volumen parejo | ✅ | ✅ | — |
-| Fundido entre canciones | ✅ | ✅ | ✅ (sin cruce sobre el pulso) |
-| Editor de tags | ✅ (en la app) | ✅ (en la app + MP3) | ✅ (en la app) |
-| Colores según la carátula (en todas las pantallas de lo que suena) | ✅ | ✅ | Con carátula propia o de internet |
-| Letras sincronizadas | ✅ | ✅ | ✅ |
-| Forma de onda, espectro, BPM y tonalidad | ✅ | ✅ | — |
-| Ecualizador | ✅ | ✅ | ✅ |
-| Temporizador de apagado | ✅ | ✅ | ✅ |
-| Mezclador automático | ✅ | ✅ | ✅ (sin orden inteligente) |
-| Modo DJ (dos decks) | — | ✅ | ✅ (sin BPM ni tonalidad: sin sync) |
-| Almacenamiento externo | ✅ | ✅ | ✅ |
-| Audios de WhatsApp (ver, pasar, borrar) | ✅ | — | — |
-| En línea (escuchar y descargar) | ✅ | ✅ | ✅ |
-| Controles del sistema | Notificación | Teclas y panel de Windows | — |
-| Sincronizar por **Wi-Fi** | ✅ | ✅ | ✅ |
-| Sincronizar por **Bluetooth** | ✅ | ✅ | — |
-| Burbuja flotante y sonido en vivo | ✅ (Android 10+) | ✅ | — |
-| Revisión de seguridad (motor propio) | ✅ (eliminar) | ✅ (+ cuarentena, mostrar carpetas) | ✅ (sin medir audios) |
-| Crashlytics | ✅ | — | — |
+| Función | Android | Windows | Linux / macOS | iPhone / iPad |
+|---|:---:|:---:|:---:|:---:|
+| Biblioteca con tags y carátulas | ✅ | ✅ | ✅ (tags y carátula de los MP3; el resto, nombre de archivo) | La carpeta de la app; tags de los MP3 |
+| Carátulas de internet para las que no traen | ✅ | ✅ | ✅ | ✅ |
+| Reproducción, cola, favoritos, listas | ✅ | ✅ | ✅ | ✅ |
+| Volumen parejo | ✅ | ✅ | — | — |
+| Fundido entre canciones | ✅ | ✅ | ✅ (sin cruce sobre el pulso) | ✅ (sin cruce sobre el pulso) |
+| Editor de tags | ✅ (en la app) | ✅ (en la app + MP3) | ✅ (en la app) | ✅ (en la app) |
+| Colores según la carátula (en todas las pantallas de lo que suena) | ✅ | ✅ | Con carátula propia o de internet | ✅ |
+| Letras sincronizadas | ✅ | ✅ | ✅ | ✅ |
+| Forma de onda, espectro, BPM y tonalidad | ✅ | ✅ | — | — |
+| Ecualizador | ✅ | ✅ | ✅ | — |
+| Temporizador de apagado | ✅ | ✅ | ✅ | ✅ |
+| Mezclador automático | ✅ | ✅ | ✅ (sin orden inteligente) | ✅ (sin orden inteligente) |
+| Modo DJ (dos decks) | — | ✅ | ✅ (sin BPM ni tonalidad: sin sync) | — |
+| Almacenamiento externo | ✅ | ✅ | ✅ | — |
+| Audios de WhatsApp (ver, pasar, borrar) | ✅ | — | — | — |
+| En línea (escuchar y descargar) | ✅ | ✅ | ✅ | ✅ |
+| Controles del sistema | Notificación | Teclas y panel de Windows | — | Pantalla de bloqueo |
+| Sincronizar por **Wi-Fi** | ✅ | ✅ | ✅ | ✅ |
+| Sincronizar por **Bluetooth** | ✅ | ✅ | — | — |
+| Burbuja flotante y sonido en vivo | ✅ (Android 10+) | ✅ | — | — |
+| Revisión de seguridad (motor propio) | ✅ (eliminar) | ✅ (+ cuarentena, mostrar carpetas) | ✅ (sin medir audios) | — |
+| Crashlytics | ✅ | — | — | — |
 
 **Limitaciones conocidas**
+- **iPhone/iPad:** iOS no deja leer la música de otras apps, así que la biblioteca es la carpeta de TK Music: se llena con **Agregar canciones** (en Biblioteca), con la app Archivos o por cable. No reproduce `.ogg`, `.opus` ni `.wma`, ni las canciones protegidas de Apple Music.
+- **iPhone/iPad en Sincronizar:** iOS no recibe los avisos de la red, así que la app le pregunta a cada equipo del Wi-Fi. Para que un iPhone vea la sala en la lista, el anfitrión tiene que tener esta versión; con una anterior se entra con el QR o la IP.
+- **macOS** busca canciones en la carpeta personal y en los discos externos: el sistema pide permiso la primera vez. En **Linux**, la papelera necesita `gio` y el selector de archivos `zenity` o `kdialog`.
 - En Windows, las notas de voz `.ogg`/`.opus` suenan, pero no muestran onda ni espectro ni se analiza su ritmo: Windows no trae decodificador Opus.
 - En Android 13 o superior, los archivos `.lrc` al lado de la canción pueden no ser accesibles (el sistema solo deja leer archivos de audio). Quedan la letra dentro del MP3 y la búsqueda en internet.
 - En Windows, la primera sesión por Wi-Fi puede mostrar un aviso del firewall: hay que permitir el acceso.

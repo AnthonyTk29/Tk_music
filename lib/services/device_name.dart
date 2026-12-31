@@ -12,7 +12,11 @@ Future<String?> localDeviceName() async {
         ? (await info.androidInfo).model
         : Platform.isWindows
             ? (await info.windowsInfo).computerName
-            : Platform.localHostname;
+            : Platform.isIOS
+                ? (await info.iosInfo).modelName
+                : Platform.isMacOS
+                    ? (await info.macOsInfo).computerName
+                    : Platform.localHostname;
     return name.isEmpty ? null : name;
   } catch (_) {
     return null;

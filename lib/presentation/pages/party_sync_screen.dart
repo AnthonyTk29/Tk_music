@@ -540,19 +540,24 @@ class _RoleChoice extends StatelessWidget {
             Icon(useWifi ? Icons.wifi : Icons.bluetooth_audio,
                 size: 48, color: theme.colorScheme.primary),
             const SizedBox(height: 16),
-            SegmentedButton<bool>(
-              segments: const [
-                ButtonSegment(
-                    value: true, icon: Icon(Icons.wifi), label: Text('Wi-Fi')),
-                ButtonSegment(
-                    value: false,
-                    icon: Icon(Icons.bluetooth),
-                    label: Text('Bluetooth')),
-              ],
-              selected: {useWifi},
-              onSelectionChanged: (value) => onTransportChanged(value.first),
-            ),
-            const SizedBox(height: 12),
+            // Sin puente Bluetooth (iOS, macOS, Linux) queda solo Wi-Fi.
+            if (supportsBluetoothSync) ...[
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.wifi),
+                      label: Text('Wi-Fi')),
+                  ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.bluetooth),
+                      label: Text('Bluetooth')),
+                ],
+                selected: {useWifi},
+                onSelectionChanged: (value) => onTransportChanged(value.first),
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(
               useWifi
                   ? 'Todos en la misma red Wi-Fi (o conectados a la zona Wi-Fi '
@@ -582,8 +587,11 @@ class _RoleChoice extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              'Escaneá el QR que muestra el anfitrión: se conecta solo, por '
-              'Wi-Fi o Bluetooth.',
+              supportsBluetoothSync
+                  ? 'Escaneá el QR que muestra el anfitrión: se conecta solo, '
+                      'por Wi-Fi o Bluetooth.'
+                  : 'Escaneá el QR que muestra el anfitrión: se conecta '
+                      'solo.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),

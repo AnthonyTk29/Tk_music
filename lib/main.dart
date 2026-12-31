@@ -15,6 +15,7 @@ import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/core/theme/app_theme.dart';
 import 'package:tk_music/services/audio_handler.dart';
 import 'package:tk_music/desktop/register_desktop_features.dart';
+import 'package:tk_music/ios/register_ios_features.dart';
 import 'package:tk_music/services/desktop_audio_handler.dart';
 import 'package:tk_music/presentation/navigation/breadcrumbs.dart';
 import 'package:tk_music/presentation/providers/permission_provider.dart';
@@ -46,9 +47,9 @@ void main() {
   runZonedGuarded(() async {
     WidgetsFlutterBinding.ensureInitialized();
 
-    // Crashlytics solo existe en Android (en desktop no hay plugin, y
-    // Firebase ni siquiera tiene la configuración de google-services.json).
-    if (!isDesktopPlatform) {
+    // Crashlytics solo está configurado en Android (google-services.json):
+    // en iOS falta GoogleService-Info.plist y en desktop no se usa.
+    if (isAndroidPlatform) {
       try {
         await Firebase.initializeApp();
         FlutterError.onError =
@@ -89,6 +90,7 @@ Future<void> _runMain() async {
     TagOverridesStore.instance.load(),
     TrackFeaturesStore.instance.warmUp(),
   ]);
+  if (isIosPlatform) await registerIosFeatures();
   AudioHandler? audioHandler;
   if (isDesktopPlatform) {
     // Acá no pasa por AudioService.init: ese es el que engancha la
@@ -214,7 +216,8 @@ class _AppShellState extends State<_AppShell> {
   @override
   void initState() {
     super.initState();
-    _connectSub = FloatingBubbleController.instance?.connectRequests.stream.listen((_) {
+    _connectSub =
+        FloatingBubbleController.instance?.connectRequests.stream.listen((_) {
       final nav = ErrorReporter.instance.navigatorKey.currentState;
       if (nav != null) openBroadcastScreen(nav);
     });

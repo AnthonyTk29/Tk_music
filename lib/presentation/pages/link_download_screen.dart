@@ -226,7 +226,9 @@ class _LinkDownloadScreenState extends State<LinkDownloadScreen> {
                   isDesktopPlatform
                       ? 'Quedan en la carpeta "Descargas" dentro de tu carpeta '
                           'de música.'
-                      : 'Quedan en Música/TK Music del teléfono.',
+                      : isIosPlatform
+                          ? 'Quedan en la carpeta de TK Music (app Archivos).'
+                          : 'Quedan en Música/TK Music del teléfono.',
                   style: theme.textTheme.bodySmall
                       ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
