@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -57,6 +58,14 @@ ULONG_PTR g_gdiplus = 0;
 int g_dpi = 96;
 
 int Scale(int value) { return MulDiv(value, g_dpi, 96); }
+
+// 96 era el lado anterior. 77 es un 20 % menos. El panel no usa esta escala.
+constexpr int kBubbleDp = 77;
+int BubbleScale(int value) { return MulDiv(value * kBubbleDp, g_dpi, 96 * 96); }
+int BubbleSize() { return Scale(kBubbleDp); }
+void SnapAndRemember(HWND hwnd);
+void FitBubbleWindow();
+void RestoreBubblePosition(int* x, int* y, int size);
 
 int ReadDpi(HWND hwnd) {
   using Fn = UINT(WINAPI*)(HWND);
@@ -192,31 +201,31 @@ void DrawBubble(Gdiplus::Graphics& graphics, int width, int height) {
   const float cx = width / 2.0f;
   const float cy = height / 2.0f;
   const float radius = (std::min)(width, height) / 2.0f;
-  const float bubble_radius = radius - Scale(14);
+  const float bubble_radius = radius - BubbleScale(14);
   if (g_listening && !g_transmitting) {
-    Gdiplus::Pen listen_ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(Scale(2)));
-    graphics.DrawEllipse(&listen_ring, Scale(4) * 1.0f, Scale(4) * 1.0f,
-                         width - Scale(8) * 1.0f, height - Scale(8) * 1.0f);
+    Gdiplus::Pen listen_ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(BubbleScale(2)));
+    graphics.DrawEllipse(&listen_ring, BubbleScale(4) * 1.0f, BubbleScale(4) * 1.0f,
+                         width - BubbleScale(8) * 1.0f, height - BubbleScale(8) * 1.0f);
   }
   if (g_transmitting) {
-    Gdiplus::Pen ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(Scale(2)));
+    Gdiplus::Pen ring(Gdiplus::Color(255, 63, 211, 255), static_cast<Gdiplus::REAL>(BubbleScale(2)));
     ring.SetDashStyle(Gdiplus::DashStyleDash);
-    graphics.DrawEllipse(&ring, Scale(4) * 1.0f, Scale(4) * 1.0f,
-                         width - Scale(8) * 1.0f, height - Scale(8) * 1.0f);
+    graphics.DrawEllipse(&ring, BubbleScale(4) * 1.0f, BubbleScale(4) * 1.0f,
+                         width - BubbleScale(8) * 1.0f, height - BubbleScale(8) * 1.0f);
     Gdiplus::SolidBrush dot(Gdiplus::Color(255, 126, 231, 255));
-    const float orbit = radius - Scale(4);
+    const float orbit = radius - BubbleScale(4);
     for (int i = 0; i < 3; i++) {
       const float radians = (g_angle + i * 120.0f) * 3.14159265f / 180.0f;
       const float x = cx + std::cos(radians) * orbit;
       const float y = cy + std::sin(radians) * orbit;
-      const float d = Scale(4) * 1.0f;
+      const float d = BubbleScale(4) * 1.0f;
       graphics.FillEllipse(&dot, x - d, y - d, d * 2, d * 2);
     }
   }
   // Sombra azul del logo, en el mismo tono de la marca.
   Gdiplus::SolidBrush shadow(Gdiplus::Color(110, 63, 211, 255));
-  graphics.FillEllipse(&shadow, cx - bubble_radius - Scale(3), cy - bubble_radius + Scale(2),
-                       bubble_radius * 2 + Scale(6), bubble_radius * 2 + Scale(6));
+  graphics.FillEllipse(&shadow, cx - bubble_radius - BubbleScale(3), cy - bubble_radius + BubbleScale(2),
+                       bubble_radius * 2 + BubbleScale(6), bubble_radius * 2 + BubbleScale(6));
   wchar_t exe[MAX_PATH]{};
   GetModuleFileNameW(nullptr, exe, MAX_PATH);
   std::wstring logo_path(exe);
@@ -238,11 +247,11 @@ void DrawBubble(Gdiplus::Graphics& graphics, int width, int height) {
   if (g_transmitting && g_count > 0) {
     const float bx = cx + bubble_radius * 0.72f;
     const float by = cy - bubble_radius * 0.72f;
-    const float badge = Scale(10) * 1.0f;
+    const float badge = BubbleScale(10) * 1.0f;
     Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
     graphics.FillEllipse(&white, bx - badge, by - badge, badge * 2, badge * 2);
     Gdiplus::FontFamily family(UiFont());
-    Gdiplus::Font font(&family, Scale(11) * 1.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+    Gdiplus::Font font(&family, BubbleScale(11) * 1.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
     Gdiplus::SolidBrush ink(Gdiplus::Color(255, 16, 70, 214));
     wchar_t text[8];
     swprintf_s(text, L"%d", g_count);
@@ -421,7 +430,7 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
 void PaintBubbleWindow(HWND hwnd) {
   EnsureGdiplus();
   g_dpi = ReadDpi(hwnd);
-  const int size = Scale(96);
+  const int size = BubbleSize();
   Present(hwnd, size, size, DrawBubble);
 }
 
@@ -553,7 +562,11 @@ LRESULT CALLBACK BubbleProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
       if (g_dragging) {
         ReleaseCapture();
         g_dragging = false;
-        if (!g_moved) Emit("tap");
+        if (!g_moved) {
+          Emit("tap");
+        } else {
+          SnapAndRemember(hwnd);
+        }
       }
       return 0;
     case WM_RBUTTONUP: {
@@ -577,6 +590,62 @@ LRESULT CALLBACK BubbleProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpara
   return DefWindowProc(hwnd, message, wparam, lparam);
 }
 
+int ClampBubble(int value, int size, int screen) {
+  const int max = screen > size ? screen - size : 0;
+  if (value < 0) return 0;
+  if (value > max) return max;
+  return value;
+}
+
+void BubblePosPath(wchar_t* path, size_t count) {
+  GetTempPathW(static_cast<DWORD>(count), path);
+  wcsncat_s(path, count, L"tk_music_bubble_pos.txt", _TRUNCATE);
+}
+
+void RestoreBubblePosition(int* x, int* y, int size) {
+  wchar_t path[MAX_PATH]{};
+  BubblePosPath(path, MAX_PATH);
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, path, L"r") != 0 || file == nullptr) return;
+  int saved_x = *x;
+  int saved_y = *y;
+  if (fwscanf_s(file, L"%d %d", &saved_x, &saved_y) == 2) {
+    *x = ClampBubble(saved_x, size, GetSystemMetrics(SM_CXSCREEN));
+    *y = ClampBubble(saved_y, size, GetSystemMetrics(SM_CYSCREEN));
+  }
+  fclose(file);
+}
+
+void SnapAndRemember(HWND hwnd) {
+  RECT rect{};
+  GetWindowRect(hwnd, &rect);
+  const int size = rect.right - rect.left;
+  const int screen_w = GetSystemMetrics(SM_CXSCREEN);
+  const int screen_h = GetSystemMetrics(SM_CYSCREEN);
+  const int center = rect.left + size / 2;
+  const int x = center < screen_w / 2 ? 0 : screen_w - size;
+  const int y = ClampBubble(rect.top, size, screen_h);
+  SetWindowPos(hwnd, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
+  wchar_t path[MAX_PATH]{};
+  BubblePosPath(path, MAX_PATH);
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, path, L"w") == 0 && file != nullptr) {
+    fwprintf(file, L"%d %d\n", x, y);
+    fclose(file);
+  }
+  if (g_panel_open) PlacePanel();
+}
+
+void FitBubbleWindow() {
+  if (!g_bubble) return;
+  RECT rect{};
+  GetWindowRect(g_bubble, &rect);
+  const int size = BubbleSize();
+  const int x = ClampBubble(rect.left, size, GetSystemMetrics(SM_CXSCREEN));
+  const int y = ClampBubble(rect.top, size, GetSystemMetrics(SM_CYSCREEN));
+  SetWindowPos(g_bubble, HWND_TOPMOST, x, y, size, size, SWP_NOACTIVATE);
+}
+
 void EnsureWindows() {
   static bool registered = false;
   if (!registered) {
@@ -596,9 +665,10 @@ void EnsureWindows() {
   }
   if (!g_bubble) {
     g_dpi = ReadDpi(nullptr);
-    const int size = Scale(96);
-    const int x = GetSystemMetrics(SM_CXSCREEN) - size - Scale(24);
-    const int y = GetSystemMetrics(SM_CYSCREEN) / 3;
+    const int size = BubbleSize();
+    int x = GetSystemMetrics(SM_CXSCREEN) - size - Scale(24);
+    int y = GetSystemMetrics(SM_CYSCREEN) / 3;
+    RestoreBubblePosition(&x, &y, size);
     g_bubble = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED, kBubbleClass,
                                L"TK Music", WS_POPUP, x, y, size, size, nullptr, nullptr,
                                GetModuleHandle(nullptr), nullptr);
@@ -620,6 +690,7 @@ void FloatingBubble::SetActionHandler(ActionFn handler) {
 void FloatingBubble::Show(const BubbleSnapshot& snapshot) {
   ReadSnapshot(snapshot);
   EnsureWindows();
+  FitBubbleWindow();
   ShowWindow(g_bubble, SW_SHOWNOACTIVATE);
   PaintBubbleWindow(g_bubble);
   SyncSpin(g_bubble);

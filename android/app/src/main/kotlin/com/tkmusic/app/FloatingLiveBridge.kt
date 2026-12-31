@@ -48,6 +48,9 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
     }
 
     private val main = Handler(Looper.getMainLooper())
+    private val bubblePrefs = "tk_music_bubble"
+    private val bubbleXKey = "x"
+    private val bubbleYKey = "y"
     private var eventSink: EventChannel.EventSink? = null
     private var pendingCapture: MethodChannel.Result? = null
     private var projection: MediaProjection? = null
@@ -408,7 +411,7 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         val wm = host.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         if (bubble == null) {
             // Más grande que el círculo: el anillo orbital queda alrededor.
-            val size = (96 * host.resources.displayMetrics.density).toInt()
+            val size = bubbleSizePx(host)
             val view = OrbitalBubbleView(host)
             val params = WindowManager.LayoutParams(
                 size, size,
@@ -417,11 +420,12 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
                 PixelFormat.TRANSLUCENT,
             )
             params.gravity = Gravity.TOP or Gravity.START
-            params.x = host.resources.displayMetrics.widthPixels - size - 24
-            params.y = host.resources.displayMetrics.heightPixels / 3
+            restoreBubblePosition(host, params, size)
             wm.addView(view, params)
             bubble = view
             bubbleParams = params
+        } else {
+            resizeBubble(host, wm)
         }
         // La vista puede haber sobrevivido a la Activity anterior. El toque
         // se vuelve a enlazar al despachador, sin crear otra burbuja.
@@ -462,6 +466,8 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
                         BubbleOverlayStore.dispatcher.dispatch("tap")
                     } else if (nearClose(params)) {
                         BubbleOverlayStore.dispatcher.dispatch("dismiss")
+                    } else {
+                        snapAndRemember(view, wm, params)
                     }
                     true
                 }
@@ -569,6 +575,61 @@ class FloatingLiveBridge(private val activity: Activity) : OverlayActionSink {
         val wm = activity.applicationContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         try { wm.removeView(view) } catch (_: Exception) {}
         bubble = null
+    }
+
+    private fun bubbleSizePx(context: Context): Int {
+        return (OrbitalBubbleView.SIZE_DP * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun restoreBubblePosition(
+        context: Context,
+        params: WindowManager.LayoutParams,
+        size: Int,
+    ) {
+        val metrics = context.resources.displayMetrics
+        val prefs = context.getSharedPreferences(bubblePrefs, Context.MODE_PRIVATE)
+        val fallbackX = metrics.widthPixels - size - (24 * metrics.density).toInt()
+        val fallbackY = metrics.heightPixels / 3
+        params.x = BubblePlacement.clamp(
+            prefs.getInt(bubbleXKey, fallbackX),
+            size,
+            metrics.widthPixels,
+        )
+        params.y = BubblePlacement.clamp(
+            prefs.getInt(bubbleYKey, fallbackY),
+            size,
+            metrics.heightPixels,
+        )
+    }
+
+    private fun resizeBubble(context: Context, wm: WindowManager) {
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        val size = bubbleSizePx(context)
+        if (params.width == size && params.height == size) return
+        params.width = size
+        params.height = size
+        val metrics = context.resources.displayMetrics
+        params.x = BubblePlacement.clamp(params.x, size, metrics.widthPixels)
+        params.y = BubblePlacement.clamp(params.y, size, metrics.heightPixels)
+        wm.updateViewLayout(view, params)
+    }
+
+    private fun snapAndRemember(
+        view: View,
+        wm: WindowManager,
+        params: WindowManager.LayoutParams,
+    ) {
+        val context = view.context
+        val metrics = context.resources.displayMetrics
+        params.x = BubblePlacement.snapX(params.x, params.width, metrics.widthPixels)
+        params.y = BubblePlacement.clamp(params.y, params.height, metrics.heightPixels)
+        wm.updateViewLayout(view, params)
+        context.getSharedPreferences(bubblePrefs, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(bubbleXKey, params.x)
+            .putInt(bubbleYKey, params.y)
+            .apply()
     }
 
     private fun overlayType(): Int {
