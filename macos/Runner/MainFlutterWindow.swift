@@ -9,6 +9,22 @@ class MainFlutterWindow: NSWindow {
     self.setFrame(windowFrame, display: true)
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+    let trash = FlutterMethodChannel(
+      name: "tk_music/trash",
+      binaryMessenger: flutterViewController.engine.binaryMessenger)
+    trash.setMethodCallHandler { call, result in
+      guard call.method == "trash", let path = call.arguments as? String else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      do {
+        try FileManager.default.trashItem(
+          at: URL(fileURLWithPath: path), resultingItemURL: nil)
+        result(true)
+      } catch {
+        result(false)
+      }
+    }
 
     super.awakeFromNib()
   }

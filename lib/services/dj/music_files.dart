@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:tk_music/domain/entities/song.dart';
@@ -48,8 +49,9 @@ class MusicFile {
   final int size;
   final DateTime modified;
 
-  String get name => p.basenameWithoutExtension(path);
-  String get folder => p.dirname(path);
+  String get name =>
+      p.basenameWithoutExtension(path.replaceAll('\\', '/'));
+  String get folder => p.dirname(path.replaceAll('\\', '/'));
 
   /// "MP3" o "WAV".
   String get format => p.extension(path).replaceFirst('.', '').toUpperCase();
@@ -94,7 +96,9 @@ final _noise = RegExp(
 /// va entre paréntesis y sin agregados típicos ("from YouTube", "(1)",
 /// "copia", "xxx"…).
 String duplicateKey(String fileName) {
-  var s = p.basenameWithoutExtension(fileName).toLowerCase();
+  var s = p
+      .basenameWithoutExtension(fileName.replaceAll('\\', '/'))
+      .toLowerCase();
   const from = 'áàäâãéèëêíìïîóòöôõúùüûñç';
   const to = 'aaaaaeeeeiiiiooooouuuunc';
   final buffer = StringBuffer();
@@ -195,7 +199,7 @@ Future<Set<String>> moveToUnixTrash(List<String> paths) async {
   for (final path in paths) {
     try {
       if (Platform.isMacOS) {
-        await moveInto(p.join(Platform.environment['HOME']!, '.Trash'), path);
+        if (!await trashOnMac(path)) continue;
       } else {
         final result = await Process.run('gio', ['trash', '--', path]);
         if (result.exitCode != 0) continue;
@@ -206,6 +210,38 @@ Future<Set<String>> moveToUnixTrash(List<String> paths) async {
     }
   }
   return done;
+}
+
+/// Manda [path] a la papelera de macOS con la API del sistema, para que se
+/// pueda restaurar aunque esté en otro disco. Si el canal nativo no está,
+/// solo mueve el archivo cuando vive en el mismo disco que la carpeta
+/// personal: cruzar discos con un rename no funciona.
+Future<bool> trashOnMac(String path) async {
+  try {
+    final moved = await _macTrash.invokeMethod<bool>('trash', path);
+    if (moved == true) return true;
+  } catch (_) {
+    // Sin canal (tests) o el sistema rechazó el archivo: se prueba el
+    // respaldo del mismo disco.
+  }
+  final home = Platform.environment['HOME'];
+  if (home == null) return false;
+  try {
+    final trash = p.join(home, '.Trash');
+    if (!await Directory(trash).exists()) return false;
+    if (await _deviceId(path) != await _deviceId(home)) return false;
+    await moveInto(trash, path);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+const _macTrash = MethodChannel('tk_music/trash');
+
+Future<String> _deviceId(String path) async {
+  final result = await Process.run('stat', ['-f', '%d', path]);
+  return result.stdout.toString().trim();
 }
 
 /// Mueve [path] a [folder] sin pisar lo que ya tenga ese nombre.

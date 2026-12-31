@@ -7,7 +7,7 @@ import 'package:just_audio/just_audio.dart' as ja;
 import 'package:tk_music/core/platform.dart';
 import 'package:tk_music/domain/entities/audio_channels.dart';
 import 'package:tk_music/services/basic_player_engine.dart';
-import 'package:tk_music/services/desktop_hooks.dart';
+import 'package:tk_music/services/platform_hooks.dart';
 
 /// Filtro de mpv que deja sonar solo [channels], copiado a los dos parlantes
 /// y al mismo volumen que el original (vacío = la canción tal cual).
@@ -32,7 +32,7 @@ String channelSideFilter(AudioChannels channels) {
 /// del reproductor principal ("Sincronizar con otro dispositivo" y el
 /// Mezclador automático).
 class BasicPlayer {
-  BasicPlayer() : _desktop = DesktopHooks.createPlayer?.call() {
+  BasicPlayer() : _desktop = PlatformHooks.createPlayer?.call() {
     if (_desktop == null) _jaPlayer = ja.AudioPlayer();
   }
 

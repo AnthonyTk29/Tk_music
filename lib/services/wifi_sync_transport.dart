@@ -127,17 +127,37 @@ class WifiSyncService implements SyncTransport {
     if (announce) await _startBeacon();
   }
 
+  /// Los iPhone preguntan en [serverPort]. Si ese puerto UDP no se puede
+  /// abrir, no se pasa a uno al azar: la sala quedaría invisible.
+  Future<RawDatagramSocket> _bindQuerySocket() async {
+    Future<RawDatagramSocket> bind({required bool reusePort}) {
+      return RawDatagramSocket.bind(
+        InternetAddress.anyIPv4,
+        serverPort,
+        reuseAddress: true,
+        reusePort: reusePort,
+      );
+    }
+
+    try {
+      return await bind(reusePort: true);
+    } on SocketException {
+      try {
+        return await bind(reusePort: false);
+      } on SocketException catch (error) {
+        throw SocketException(
+          'No se pudo abrir el aviso de la sala en el puerto $serverPort. '
+          'Los iPhone no van a encontrar esta sala. ${error.message}',
+        );
+      }
+    }
+  }
+
   Future<void> _startBeacon() async {
     await _setMulticastLock(true);
     // En el mismo número que el puerto TCP: ahí preguntan los iPhone, que
     // no reciben la difusión (ver [discoverHosts]).
-    RawDatagramSocket socket;
-    try {
-      socket =
-          await RawDatagramSocket.bind(InternetAddress.anyIPv4, serverPort);
-    } on SocketException {
-      socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
-    }
+    final socket = await _bindQuerySocket();
     socket.broadcastEnabled = true;
     _beaconSocket = socket;
     List<int> announcement() => utf8.encode(jsonEncode({
