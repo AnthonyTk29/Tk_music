@@ -68,7 +68,9 @@ jobs:
         shell: bash
         run: |
           flutter build windows --release 2>&1 | tee salida.txt || {
-            { grep -E "error [A-Z]+[0-9]+: [^ ]" salida.txt || tail -8 salida.txt; } \
-              | sort -u | head -9 | sed 's/^/::error::/'
+            # En un solo aviso: GitHub muestra como mucho diez por paso.
+            { grep -E "(error|warning) [A-Z]+[0-9]+: [^ ]" salida.txt || tail -8 salida.txt; } \
+              | sed -E 's/.*runner.([a-z_]+\.(cpp|h|cc)\()/\1/; s/ \[[^]]*vcxproj\]//' \
+              | sort -u | head -60 | tr -d '\r' | awk 'BEGIN{printf "::error::"} {printf "%s%%0A", $0} END{print ""}'
             exit 1
           }

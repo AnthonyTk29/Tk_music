@@ -277,7 +277,7 @@ void AddRoundRect(Gdiplus::GraphicsPath& path, float x, float y, float w, float 
 }
 
 int PanelHeight() {
-  const int connect = g_devices.empty() ? Scale(72) : 0;
+  const int connect_height = g_devices.empty() ? Scale(72) : 0;
   const int receiving = g_receiving_from.empty() ? 0 : Scale(36);
   const int sync = g_show_sync ? Scale(52) : 0;
   const int extra = std::any_of(g_devices.begin(), g_devices.end(),
@@ -285,7 +285,7 @@ int PanelHeight() {
                         ? Scale(28)
                         : 0;
   const int row = (g_show_sync ? Scale(104) : Scale(78)) + extra;
-  return Scale(168) + connect + receiving + sync + static_cast<int>(g_devices.size()) * row;
+  return Scale(168) + connect_height + receiving + sync + static_cast<int>(g_devices.size()) * row;
 }
 
 void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
@@ -297,7 +297,8 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
   Gdiplus::FontFamily family(UiFont());
   Gdiplus::Font title(&family, Scale(18) * 1.0f, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
   Gdiplus::Font body(&family, Scale(13) * 1.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-  Gdiplus::Font small(&family, Scale(11) * 1.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
+  // No puede llamarse "small": Windows lo define como char.
+  Gdiplus::Font small_font(&family, Scale(11) * 1.0f, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
   Gdiplus::SolidBrush white(Gdiplus::Color(255, 255, 255, 255));
   Gdiplus::SolidBrush muted(Gdiplus::Color(255, 168, 180, 200));
   Gdiplus::SolidBrush accent(Gdiplus::Color(255, 126, 200, 255));
@@ -311,13 +312,13 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
 
   graphics.DrawString(g_source.c_str(), -1, &body, Gdiplus::PointF(Scale(16) * 1.0f, Scale(42) * 1.0f), &muted);
   if (!g_transport.empty()) {
-    graphics.DrawString(g_transport.c_str(), -1, &small,
+    graphics.DrawString(g_transport.c_str(), -1, &small_font,
                         Gdiplus::PointF(width - Scale(92) * 1.0f, Scale(44) * 1.0f), &accent);
   }
 
   int y = Scale(68);
   if (!g_receiving_from.empty()) {
-    graphics.DrawString(g_receiving_from.c_str(), -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
+    graphics.DrawString(g_receiving_from.c_str(), -1, &small_font, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
     y += Scale(18);
     Gdiplus::SolidBrush track(Gdiplus::Color(255, 49, 64, 92));
     graphics.FillRectangle(&track, Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(6) * 1.0f);
@@ -329,13 +330,13 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
 
   wchar_t header[64];
   swprintf_s(header, L"DISPOSITIVOS CONECTADOS · %d", static_cast<int>(g_devices.size()));
-  graphics.DrawString(header, -1, &small, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
+  graphics.DrawString(header, -1, &small_font, Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
   y += Scale(22);
   if (g_show_sync) {
-    graphics.DrawString(g_auto_sync ? L"Autosincronizar: sí" : L"Autosincronizar: no", -1, &small,
+    graphics.DrawString(g_auto_sync ? L"Autosincronizar: sí" : L"Autosincronizar: no", -1, &small_font,
                         Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &accent);
     y += Scale(18);
-    graphics.DrawString(L"Volver a sincronizar", -1, &small,
+    graphics.DrawString(L"Volver a sincronizar", -1, &small_font,
                         Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &white);
     y += Scale(22);
   }
@@ -343,11 +344,11 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
     graphics.DrawString(L"No hay dispositivos conectados.", -1, &body,
                         Gdiplus::PointF(Scale(16) * 1.0f, y * 1.0f), &muted);
     y += Scale(24);
-    Gdiplus::GraphicsPath connect;
-    AddRoundRect(connect, Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(34) * 1.0f,
+    Gdiplus::GraphicsPath connect_path;
+    AddRoundRect(connect_path, Scale(16) * 1.0f, y * 1.0f, width - Scale(32) * 1.0f, Scale(34) * 1.0f,
                  Scale(10) * 1.0f);
     Gdiplus::SolidBrush connect_brush(Gdiplus::Color(255, 47, 127, 255));
-    graphics.FillPath(&connect_brush, &connect);
+    graphics.FillPath(&connect_brush, &connect_path);
     Gdiplus::StringFormat connect_center;
     connect_center.SetAlignment(Gdiplus::StringAlignmentCenter);
     connect_center.SetLineAlignment(Gdiplus::StringAlignmentCenter);
@@ -375,7 +376,7 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
     const wchar_t* state = !device.receive_label.empty()
                                ? device.receive_label.c_str()
                                : (!device.enabled ? L"Apagado" : (device.supports_live ? L"Listo" : L"Comprobando..."));
-    graphics.DrawString(state, -1, &small,
+    graphics.DrawString(state, -1, &small_font,
                         Gdiplus::RectF(Scale(58) * 1.0f, y + Scale(28) * 1.0f, width - Scale(130) * 1.0f, Scale(18) * 1.0f),
                         nullptr, &muted);
 
@@ -401,13 +402,13 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
     graphics.FillRectangle(&fill, bar_x, bar_y, bar_w * device.volume / 100.0f, Scale(6) * 1.0f);
     wchar_t volume[8];
     swprintf_s(volume, L"%d%%", device.volume);
-    graphics.DrawString(volume, -1, &small, Gdiplus::PointF(width - Scale(50) * 1.0f, y + Scale(46) * 1.0f), &white);
+    graphics.DrawString(volume, -1, &small_font, Gdiplus::PointF(width - Scale(50) * 1.0f, y + Scale(46) * 1.0f), &white);
     if (g_show_sync) {
       wchar_t delay[48];
       swprintf_s(delay, L"−  %d ms  +   Restablecer", device.delay_ms);
-      graphics.DrawString(delay, -1, &small, Gdiplus::PointF(Scale(22) * 1.0f, y + Scale(68) * 1.0f), &white);
+      graphics.DrawString(delay, -1, &small_font, Gdiplus::PointF(Scale(22) * 1.0f, y + Scale(68) * 1.0f), &white);
       if (!device.sync_label.empty()) {
-        graphics.DrawString(device.sync_label.c_str(), -1, &small,
+        graphics.DrawString(device.sync_label.c_str(), -1, &small_font,
                             Gdiplus::PointF(Scale(180) * 1.0f, y + Scale(68) * 1.0f), &muted);
       }
     }
@@ -416,12 +417,12 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
       const bool left_on = device.channels != "right";
       const bool right_on = device.channels != "left";
       const float channel_y = y + (g_show_sync ? Scale(88) : Scale(62)) * 1.0f;
-      auto draw_side = [&](const wchar_t* label, float x, bool on) {
+      auto draw_side = [&](const wchar_t* label, float x, bool active) {
         Gdiplus::SolidBrush brush(!supported ? Gdiplus::Color(255, 74, 85, 104)
-                                             : (on ? Gdiplus::Color(255, 47, 127, 255)
+                                             : (active ? Gdiplus::Color(255, 47, 127, 255)
                                                    : Gdiplus::Color(255, 49, 64, 92)));
         graphics.FillRectangle(&brush, x, channel_y, Scale(28) * 1.0f, Scale(20) * 1.0f);
-        graphics.DrawString(label, -1, &small, Gdiplus::PointF(x + Scale(8) * 1.0f, channel_y), &white);
+        graphics.DrawString(label, -1, &small_font, Gdiplus::PointF(x + Scale(8) * 1.0f, channel_y), &white);
       };
       draw_side(L"L", Scale(22) * 1.0f, left_on);
       draw_side(L"R", Scale(56) * 1.0f, right_on);
@@ -446,7 +447,7 @@ void DrawPanel(Gdiplus::Graphics& graphics, int width, int height) {
                       Gdiplus::RectF(Scale(16) * 1.0f, height - Scale(52) * 1.0f, width - Scale(32) * 1.0f, Scale(36) * 1.0f),
                       &center, &white);
   if (!g_status.empty()) {
-    graphics.DrawString(g_status.c_str(), -1, &small,
+    graphics.DrawString(g_status.c_str(), -1, &small_font,
                         Gdiplus::RectF(Scale(16) * 1.0f, height - Scale(72) * 1.0f, width - Scale(32) * 1.0f, Scale(16) * 1.0f),
                         nullptr, &accent);
   }

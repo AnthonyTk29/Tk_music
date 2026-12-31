@@ -174,7 +174,7 @@ void Capture::Run() {
       out.resize(static_cast<size_t>(frames) * 4);
       auto* samples = reinterpret_cast<int16_t*>(out.data());
       if (flags & AUDCLNT_BUFFERFLAGS_SILENT) {
-        std::fill(out.begin(), out.end(), 0);
+        std::fill(out.begin(), out.end(), uint8_t{0});
       } else {
         for (UINT32 i = 0; i < frames; i++) {
           const BYTE* frame = data + static_cast<size_t>(i) * format->nBlockAlign;

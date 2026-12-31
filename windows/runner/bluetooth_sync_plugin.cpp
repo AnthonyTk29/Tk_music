@@ -90,7 +90,7 @@ std::wstring Utf8ToWide(const std::string& text);
 
 bool ParseUuid(const std::string& text, GUID* out) {
   unsigned int d1 = 0, d2 = 0, d3 = 0, b[8] = {};
-  if (sscanf(text.c_str(), "%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x", &d1, &d2, &d3,
+  if (sscanf_s(text.c_str(), "%8x-%4x-%4x-%2x%2x-%2x%2x%2x%2x%2x%2x", &d1, &d2, &d3,
              &b[0], &b[1], &b[2], &b[3], &b[4], &b[5], &b[6], &b[7]) != 11) {
     return false;
   }
